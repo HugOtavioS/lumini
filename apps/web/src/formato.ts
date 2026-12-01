@@ -7,7 +7,13 @@ export const brlCurto = (v: number) =>
   v >= 1_000_000 ? `R$ ${numero.format(v / 1_000_000)} mi` : v >= 10_000 ? `R$ ${numero.format(Math.round(v / 1000))} mil` : moedaCurta.format(v);
 export const num = (v: unknown, casas = 2) =>
   typeof v === 'number' && Number.isFinite(v) ? new Intl.NumberFormat('pt-BR', { maximumFractionDigits: casas }).format(v) : '—';
-export const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${num(v * 100, 0)}%`);
+/** SCRUM-93: duração em dias ("2,5 dias", "1 dia", "menos de 1 dia"). */
+export const dias = (v: number | null | undefined) => {
+  if (v === null || v === undefined || !Number.isFinite(v)) return '—';
+  if (v < 1) return v === 0 ? 'no mesmo dia' : 'menos de 1 dia';
+  return `${num(v, 1)} ${v === 1 ? 'dia' : 'dias'}`;
+};
+export const pct =(v: number | null | undefined) => (v === null || v === undefined ? '—' : `${num(v * 100, 0)}%`);
 
 export const data = (iso: unknown) => (typeof iso === 'string' && iso ? new Date(iso).toLocaleDateString('pt-BR') : '—');
 export const dataHora = (iso: unknown) =>

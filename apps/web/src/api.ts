@@ -1,7 +1,16 @@
 // Cliente da API do Lumini (apps/api). Guarda a sessão no navegador e renova
 // o token de acesso com o refresh token quando ele expira (401).
 
-export const API_URL = ((import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000').replace(/\/+$/, '');
+import { avaliarUrlApi } from '@lumini/sync';
+
+// SCRUM-100 (RNF06): no build de produção o painel só fala com a API por
+// HTTPS; em desenvolvimento (vite dev) aceita http://localhost e rede local.
+const avaliacao = avaliarUrlApi((import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000', {
+  permitirHttpLocal: !import.meta.env.PROD,
+});
+export const API_URL = avaliacao.ok ? avaliacao.url : '';
+/** Motivo de a URL da API ter sido recusada (mostrado na tela de login). */
+export const ERRO_URL_API = avaliacao.ok ? null : avaliacao.motivo;
 
 export interface Usuario {
   id: string;
@@ -55,6 +64,7 @@ export const definirAoExpirar = (fn: () => void) => {
 
 async function requisitar<T>(caminho: string, opcoes: { metodo?: string; corpo?: unknown; autenticado?: boolean } = {}, tentouRenovar = false): Promise<T> {
   const autenticado = opcoes.autenticado ?? true;
+  if (ERRO_URL_API) throw new ErroApi(0, ERRO_URL_API);
   let resposta: Response;
   try {
     resposta = await fetch(`${API_URL}${caminho}`, {
@@ -108,6 +118,14 @@ export function sair(): void {
   if (sessao) void fetch(`${API_URL}/auth/logout`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken: sessao.refreshToken }) }).catch(() => undefined);
   sessao = null;
   gravarSessao(null);
+}
+
+/** Monta a query string ignorando valores vazios. */
+export function query(params: Record<string, string | null | undefined>): string {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v) q.set(k, v);
+  const s = q.toString();
+  return s ? `?${s}` : '';
 }
 
 export const api = {

@@ -105,7 +105,7 @@ export default function ViabilityScreen() {
 
       <PlanLimitDialog
         visible={limitVisible}
-        limit={planLimit}
+        limit={planLimit ?? 0}
         onClose={() => setLimitVisible(false)}
         onSaveLocally={saveLocally}
         onRequestUpgrade={() => {

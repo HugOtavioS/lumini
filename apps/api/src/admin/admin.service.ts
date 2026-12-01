@@ -1,21 +1,33 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
+  calcularMetricasFunil,
   calcularPrecoVenda,
   CATEGORIAS_EQUIPAMENTO,
+  ehTipoPlano,
+  metricasPorTecnico,
+  PLANOS,
   precificarProposta,
   recalcularViabilidade,
+  TIPOS_PLANO,
   validarEquipamento,
   validarItensEDesconto,
   type Equipamento,
+  type PropostaFunil,
+  type TransicaoStatus,
 } from '@lumini/domain';
 import { STATUS_PROPOSTA, acoesDoGestor, ehStatusProposta, type StatusProposta } from '@lumini/sync';
 
 import type { UsuarioAutenticado } from '../auth/auth.service';
 import { gerarHashSenha } from '../auth/senha';
 import { BancoService } from '../banco.service';
-import { inicioDoMes, limiteDaEmpresa, propostasAcimaDoLimite } from './limitePlano';
+import { filtrarPropostas, lerFiltroPropostas, noPeriodoEDoTecnico, type FiltroPropostas } from './filtroPropostas';
+import { limiteDaEmpresa, propostasAcimaDoLimite, usoDoPlano } from './limitePlano';
 import { gravarParametros, lerParametros } from './parametros';
+
+/** Status de uma solicitação de upgrade (Dicionário de Dados 2.4). */
+const STATUS_SOLICITACAO = ['Pendente', 'Atendida', 'Recusada'] as const;
+type StatusSolicitacao = (typeof STATUS_SOLICITACAO)[number];
 
 // Painel do gestor (UC10–UC13, RF20–RF27): indicadores, propostas, catálogo,
 // usuários, plano e logs. Tudo filtrado pela empresa do token (multi-tenant).
@@ -53,8 +65,8 @@ export class AdminService {
     const empresa = this.banco.um<{ nome_fantasia: string; razao_social: string; cnpj: string | null }>(
       'SELECT nome_fantasia, razao_social, cnpj FROM empresa WHERE id_empresa = ?', u.idEmpresa,
     );
-    const propostas = this.listarPropostas(u, {});
-    const porStatus = Object.fromEntries(STATUS_PROPOSTA.map((s) => [s, 0])) as Record<StatusProposta, number>;
+    const propostas = this.listarPropostas(u);
+    const porStatus =Object.fromEntries(STATUS_PROPOSTA.map((s) => [s, 0])) as Record<StatusProposta, number>;
     const valorPorStatus = Object.fromEntries(STATUS_PROPOSTA.map((s) => [s, 0])) as Record<StatusProposta, number>;
     for (const p of propostas) {
       porStatus[p.status] = (porStatus[p.status] ?? 0) + 1;
@@ -64,7 +76,8 @@ export class AdminService {
     const aprovadas = propostas.filter((p) => p.status === 'Aprovada');
     const recusadas = propostas.filter((p) => p.status === 'Recusada');
     const emAberto = propostas.filter((p) => p.status === 'Gerada' || p.status === 'Em negociação');
-    const encerradas = aprovadas.length + recusadas.length;
+    // SCRUM-93: taxa de conversão e tempo de fechamento pela mesma função do /admin/metricas.
+    const funil = calcularMetricasFunil(this.paraFunil(u, propostas));
 
     const tecnicos = this.banco.todos<{ id_usuario: string; nome: string }>(
       "SELECT id_usuario, nome FROM usuario WHERE id_empresa = ? AND papel = 'Tecnico' ORDER BY nome", u.idEmpresa,
@@ -113,9 +126,10 @@ export class AdminService {
         valorEmAberto: soma(emAberto, 'valorTotal'),
         valorAprovado: soma(aprovadas, 'valorTotal'),
         kwpAprovado: soma(aprovadas, 'potenciaKwp'),
-        taxaConversao: encerradas > 0 ? aprovadas.length / encerradas : null,
+        taxaConversao: funil.taxaConversao,
         ticketMedio: propostas.length > 0 ? soma(propostas, 'valorTotal') / propostas.length : 0,
       },
+      funil,
       porTecnico,
       porMes,
       ultimasSincronizacoes: this.sincronizacoes(u, 6),
@@ -123,9 +137,57 @@ export class AdminService {
     };
   }
 
+  // ---------- Métricas do funil (SCRUM-93 / RF21) ----------
+
+  /**
+   * GET /admin/metricas — taxa de conversão, tempo médio de fechamento e
+   * conversão por etapa, no período e técnico escolhidos (mesmos parâmetros
+   * do /admin/propostas). Também quebra por técnico e por mês de geração.
+   */
+  metricas(u: UsuarioAutenticado, filtro: FiltroPropostas = lerFiltroPropostas()) {
+    const todas = this.listarPropostas(u);
+    const doRecorte = noPeriodoEDoTecnico(todas, filtro);
+    const funil = this.paraFunil(u, doRecorte);
+    const tecnicos = this.banco
+      .todos<{ id_usuario: string; nome: string }>("SELECT id_usuario, nome FROM usuario WHERE id_empresa = ? AND papel = 'Tecnico' ORDER BY nome", u.idEmpresa)
+      .filter((t) => !filtro.tecnico || t.id_usuario === filtro.tecnico)
+      .map((t) => ({ id: t.id_usuario, nome: t.nome }));
+    const meses = [...new Set(doRecorte.map((p) => (p.dataGeracao ?? p.atualizadaEm).slice(0, 7)))].sort();
+    return {
+      periodo: { de: filtro.de ?? null, ate: filtro.ate ?? null, tecnico: filtro.tecnico ?? null },
+      geral: calcularMetricasFunil(funil),
+      porTecnico: metricasPorTecnico(funil, tecnicos),
+      porMes: meses.map((mes) => ({ mes, ...calcularMetricasFunil(funil.filter((_, i) => (doRecorte[i]!.dataGeracao ?? doRecorte[i]!.atualizadaEm).startsWith(mes))) })),
+    };
+  }
+
+  /** Propostas da lista + transições de status (status_versao), no formato do @lumini/domain. */
+  private paraFunil(u: UsuarioAutenticado, propostas: ReturnType<AdminService['listarPropostas']>): PropostaFunil[] {
+    const transicoes = new Map<string, TransicaoStatus[]>();
+    for (const l of this.banco.todos<{ id: string; status: string; em: string }>(
+      `SELECT sv.id_registro AS id, sv.status, sv.updated_at AS em FROM status_versao sv
+         JOIN vw_proposta p ON p.id_proposta = sv.id_registro AND p.id_empresa = ?
+        WHERE sv.entidade = 'Proposta'`,
+      u.idEmpresa,
+    )) {
+      const lista = transicoes.get(l.id) ?? [];
+      lista.push({ status: l.status, em: l.em });
+      transicoes.set(l.id, lista);
+    }
+    return propostas.map((p) => ({
+      id: p.id,
+      status: p.status,
+      idTecnico: p.idTecnico,
+      dataGeracao: p.dataGeracao,
+      valorTotal: p.valorTotal,
+      transicoes: transicoes.get(p.id) ?? [],
+    }));
+  }
+
   // ---------- Propostas (RF22 / RF27 / UC11) ----------
 
-  listarPropostas(u: UsuarioAutenticado, filtro: { status?: string; tecnico?: string; busca?: string }) {
+  /** SCRUM-92: lista com filtro por período, técnico, status e busca, e ordenação por coluna. */
+  listarPropostas(u: UsuarioAutenticado, filtro: FiltroPropostas = lerFiltroPropostas()) {
     const linhas = this.banco.todos<LinhaPropostaLista>(
       `SELECT p.id_proposta, p.numero_proposta, p.numero_versao, p.status_proposta, p.potencia_kwp, p.valor_total,
               p.economia_mensal_estimada, p.payback_meses, p.data_geracao, p.updated_at, p.id_usuario_responsavel,
@@ -138,13 +200,8 @@ export class AdminService {
         ORDER BY COALESCE(p.data_geracao, p.updated_at) DESC`,
       u.idEmpresa,
     );
-    const busca = filtro.busca?.trim().toLowerCase();
     const acimaDoLimite = propostasAcimaDoLimite(this.banco, u.idEmpresa);
-    return linhas
-      .filter((l) => !filtro.status || l.status_proposta === filtro.status)
-      .filter((l) => !filtro.tecnico || l.id_usuario_responsavel === filtro.tecnico)
-      .filter((l) => !busca || [l.numero_proposta, l.cliente, l.cidade].some((t) => t?.toLowerCase().includes(busca)))
-      .map((l) => ({
+    const lista = linhas.map((l) => ({
         id: l.id_proposta,
         numero: l.numero_proposta,
         versao: Number(l.numero_versao),
@@ -162,6 +219,7 @@ export class AdminService {
         /** SCRUM-436: gerada além do limite mensal do plano. */
         excedeuLimite: acimaDoLimite.has(l.id_proposta),
       }));
+    return filtrarPropostas(lista, filtro);
   }
 
   /** SCRUM-90: versões da proposta — as anteriores guardadas e a atual. */
@@ -522,27 +580,135 @@ export class AdminService {
 
   // ---------- Plano (RF24 / UC13) e logs ----------
 
+  /** RF24 / SCRUM-95: plano, uso do mês, planos disponíveis, pedidos dos técnicos e histórico de trocas. */
   plano(u: UsuarioAutenticado) {
-    const a = this.banco.um<{ tipo_plano: string; limite_propostas_mes: number | null; status: string; inicio_em: string }>(
-      'SELECT tipo_plano, limite_propostas_mes, status, inicio_em FROM assinatura WHERE id_empresa = ?', u.idEmpresa,
-    );
-    const usadas = Number(
-      this.banco.um<{ n: number }>('SELECT COUNT(*) AS n FROM vw_proposta WHERE id_empresa = ? AND data_geracao >= ?', u.idEmpresa, inicioDoMes())?.n ?? 0,
-    );
-    const solicitacoes = this.banco.todos<{ dados: string; updated_at: string }>(
-      "SELECT dados, updated_at FROM registro_sync WHERE entidade = 'SolicitacaoUpgrade' AND id_empresa = ? ORDER BY updated_at DESC",
+    const uso = usoDoPlano(this.banco, u.idEmpresa);
+    const solicitacoes = this.banco
+      .todos<{ id_registro: string; dados: string; updated_at: string; nome: string | null }>(
+        `SELECT r.id_registro, r.dados, r.updated_at, us.nome FROM registro_sync r
+           LEFT JOIN usuario us ON us.id_usuario = json_extract(r.dados, '$.id_usuario_solicitante')
+          WHERE r.entidade = 'SolicitacaoUpgrade' AND r.id_empresa = ? ORDER BY r.updated_at DESC`,
+        u.idEmpresa,
+      )
+      .map((l) => {
+        const d = JSON.parse(l.dados) as Record<string, unknown>;
+        // A data de criação é a do aparelho; updated_at muda quando o gestor resolve.
+        return {
+          ...d,
+          id_solicitacao: String(d.id_solicitacao ?? l.id_registro),
+          status: String(d.status ?? 'Pendente'),
+          nomeSolicitante: l.nome,
+          criadaEm: String(d.criado_em ?? l.updated_at),
+          atualizadaEm: l.updated_at,
+        };
+      });
+    const historico = this.banco.todos<Record<string, unknown>>(
+      `SELECT h.id_historico AS id, h.plano_anterior AS planoAnterior, h.plano_novo AS planoNovo, h.valor, h.ciclo,
+              h.referencia_cobranca AS referencia, h.solicitacoes_atendidas AS solicitacoesAtendidas, h.criado_em AS em, us.nome AS usuario
+         FROM historico_assinatura h LEFT JOIN usuario us ON us.id_usuario = h.id_usuario
+        WHERE h.id_empresa = ? ORDER BY h.criado_em DESC`,
       u.idEmpresa,
-    ).map((l) => ({ ...(JSON.parse(l.dados) as Record<string, unknown>), criadaEm: l.updated_at }));
+    ).map((h) => ({ ...h, valor: Number(h.valor), solicitacoesAtendidas: (JSON.parse(String(h.solicitacoesAtendidas ?? '[]')) as string[]).length }));
     return {
-      tipo: a?.tipo_plano ?? 'Freemium',
-      status: a?.status ?? 'Ativa',
-      limiteMes: a?.limite_propostas_mes ?? null,
-      usadasMes: usadas,
+      tipo: uso.tipo,
+      status: uso.status,
+      inicioEm: uso.inicioEm,
+      limiteMes: uso.limite,
+      usadasMes: uso.usadas,
+      /** SCRUM-95: quantas ainda podem ser geradas e quando o contador zera. */
+      uso,
       /** SCRUM-436: geradas offline além do limite neste mês. */
       acimaDoLimiteMes: propostasAcimaDoLimite(this.banco, u.idEmpresa).size,
-      inicioEm: a?.inicio_em ?? null,
+      planos: TIPOS_PLANO.map((t) => PLANOS[t]),
       solicitacoesUpgrade: solicitacoes,
+      pendentes: solicitacoes.filter((s) => s.status === 'Pendente').length,
+      historico,
     };
+  }
+
+  /**
+   * SCRUM-94 (UC13 / D07) — o gestor contrata o upgrade. Cobrança simulada no
+   * MVP: nada é cobrado, só fica a referência no histórico. Troca o plano na
+   * hora (o novo limite já vale para este mês) e marca como "Atendida" toda
+   * solicitação pendente dos técnicos (RF28).
+   */
+  contratarPlano(u: UsuarioAutenticado, corpo: { plano?: unknown }) {
+    if (!ehTipoPlano(corpo.plano)) throw new BadRequestException(`Plano inválido. Use: ${TIPOS_PLANO.join(', ')}.`);
+    const novo = PLANOS[corpo.plano];
+    if (novo.tipo === 'Freemium') throw new BadRequestException('O upgrade é para um plano pago (Mensal ou Anual).');
+    const atual = usoDoPlano(this.banco, u.idEmpresa);
+    if (atual.tipo === novo.tipo) throw new ConflictException(`A empresa já está no plano ${novo.tipo}.`);
+
+    const agora = new Date().toISOString();
+    const referencia = `SIMULADA-${agora.slice(0, 10).replace(/-/g, '')}-${randomUUID().slice(0, 8).toUpperCase()}`;
+    const pendentes = this.solicitacoesPendentes(u);
+    this.banco.transacao(() => {
+      const existe = this.banco.um('SELECT 1 FROM assinatura WHERE id_empresa = ?', u.idEmpresa);
+      if (existe) {
+        this.banco.executar(
+          "UPDATE assinatura SET tipo_plano = ?, limite_propostas_mes = ?, status = 'Ativa', inicio_em = ? WHERE id_empresa = ?",
+          novo.tipo, novo.limitePropostasMes, agora, u.idEmpresa,
+        );
+      } else {
+        this.banco.executar(
+          "INSERT INTO assinatura (id_assinatura, id_empresa, tipo_plano, limite_propostas_mes, status, inicio_em) VALUES (?, ?, ?, ?, 'Ativa', ?)",
+          randomUUID(), u.idEmpresa, novo.tipo, novo.limitePropostasMes, agora,
+        );
+      }
+      this.banco.executar(
+        `INSERT INTO historico_assinatura (id_historico, id_empresa, plano_anterior, plano_novo, limite_anterior, limite_novo, valor, ciclo, referencia_cobranca, solicitacoes_atendidas, id_usuario, criado_em)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        randomUUID(), u.idEmpresa, atual.tipo, novo.tipo, atual.limite, novo.limitePropostasMes, novo.preco, novo.ciclo, referencia,
+        JSON.stringify(pendentes.map((p) => p.id)), u.idUsuario, agora,
+      );
+      this.auditar(u, 'Empresa', u.idEmpresa, 'tipo_plano', atual.tipo, novo.tipo, agora, `Upgrade de plano (cobrança simulada ${referencia})`);
+    });
+    for (const p of pendentes) this.gravarSolicitacao(u, p, 'Atendida', agora);
+    return this.plano(u);
+  }
+
+  /** SCRUM-94: o gestor recusa (ou marca como atendida) uma solicitação de um técnico. */
+  resolverSolicitacao(u: UsuarioAutenticado, id: string, status: unknown) {
+    if (status !== 'Atendida' && status !== 'Recusada') throw new BadRequestException('Use "Atendida" ou "Recusada".');
+    const s = this.bd.servidor.obter('SolicitacaoUpgrade', id);
+    if (!s || s.idEmpresa !== u.idEmpresa) throw new NotFoundException('Solicitação não encontrada.');
+    if (s.dados.status !== 'Pendente') throw new ConflictException(`Esta solicitação já foi ${String(s.dados.status).toLowerCase()}.`);
+    this.gravarSolicitacao(u, s, status, new Date().toISOString());
+    return this.plano(u);
+  }
+
+  private solicitacoesPendentes(u: UsuarioAutenticado) {
+    return this.banco
+      .todos<{ id_registro: string }>(
+        "SELECT id_registro FROM registro_sync WHERE entidade = 'SolicitacaoUpgrade' AND id_empresa = ? AND json_extract(dados, '$.status') = 'Pendente'",
+        u.idEmpresa,
+      )
+      .map((l) => this.bd.servidor.obter('SolicitacaoUpgrade', l.id_registro))
+      .filter((s): s is NonNullable<typeof s> => s !== null && s !== undefined);
+  }
+
+  /** Grava a resolução pelo mesmo push do app, para o técnico receber no próximo pull. */
+  private gravarSolicitacao(u: UsuarioAutenticado, atual: NonNullable<ReturnType<BancoService['servidor']['obter']>>, status: StatusSolicitacao, agora: string) {
+    const em = new Date(Math.max(Date.parse(agora), Date.parse(atual.updatedAt) + 1)).toISOString();
+    const r = this.bd.servidor.push(u, {
+      idDispositivo: `painel-${u.idUsuario}`,
+      operacoes: [{
+        idOperacao: `SolicitacaoUpgrade:${atual.id}`,
+        entidade: 'SolicitacaoUpgrade',
+        baseUpdatedAt: atual.updatedAt,
+        versao: { ...atual, updatedAt: em, updatedBy: u.idUsuario, dados: { ...atual.dados, status, resolvido_por: u.idUsuario, resolvido_em: em } },
+      }],
+    });
+    const resultado = r.resultados[0]!;
+    if (resultado.situacao !== 'aplicada') throw new ConflictException(resultado.mensagem);
+  }
+
+  private auditar(u: UsuarioAutenticado, entidade: string, idRegistro: string, campo: string, de: unknown, para: unknown, em: string, motivo: string) {
+    this.banco.executar(
+      `INSERT INTO log_auditoria (id_log, id_empresa, entidade, id_registro, campo, valor_anterior, valor_novo, id_usuario, origem, data_hora, motivo)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Web', ?, ?)`,
+      randomUUID(), u.idEmpresa, entidade, idRegistro, campo, de == null ? null : String(de), para == null ? null : String(para), u.idUsuario, em, motivo,
+    );
   }
 
   sincronizacoes(u: UsuarioAutenticado, limite = 50) {

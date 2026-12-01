@@ -22,10 +22,17 @@ info:
     Passou do limite → **429 Too Many Requests** com `Retry-After`; as respostas trazem `RateLimit-Limit`
     e `RateLimit-Remaining`. `GET /saude` nunca é limitado (health check da EC2).
 
+    **HTTPS/TLS obrigatório (SCRUM-100 / RNF06):** com `EXIGIR_HTTPS=sim` (padrão em produção) requisição em
+    HTTP puro recebe **403** — sem redirecionamento, porque o token já teria viajado aberto. Atrás do ALB/Nginx
+    a API confia em `X-Forwarded-Proto` só com `CONFIAR_PROXY=sim`; com `TLS_CERT`/`TLS_KEY` ela atende direto em
+    HTTPS (TLS 1.2+). Respostas em HTTPS trazem `Strict-Transport-Security`. O app (build de produção), o painel
+    (build de produção) e a fila do `@lumini/sync` recusam URL `http://` que não seja de desenvolvimento local.
+    `GET /saude` continua em HTTP para o health check interno.
+
     Tipos de origem: `packages/sync/src/contrato.ts`. Nomes dos campos de `dados`: Dicionário de Dados v1.4 (snake_case).
 servers:
   - url: http://localhost:3000
-    description: Desenvolvimento (npm run api)
+    description: Desenvolvimento (npm run api) — HTTP só em localhost/rede local
   - url: https://api.lumini.app
     description: Produção (AWS, a publicar — NOVO-102)
 tags:
@@ -221,6 +228,21 @@ paths:
       responses:
         '200': { description: 'ParametrosComerciais' }
         '401': { $ref: '#/components/responses/NaoAutenticado' }
+  /sync/plano:
+    get:
+      tags: [Sincronização]
+      summary: Uso do limite mensal da empresa para o app (SCRUM-95 / RN05)
+      description: |
+        Técnico e gestor. Conta as propostas de **toda a empresa** que passaram para "Gerada" no mês (D11), quanto
+        resta e quando o contador zera (1º dia do mês seguinte, UTC). `solicitacaoPendente` diz se o próprio usuário
+        já tem um pedido de upgrade aguardando o gestor (RF28).
+      responses:
+        '200':
+          description: Uso do plano.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UsoPlano' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
   /admin/parametros:
     get:
       tags: [Painel do gestor]
@@ -239,15 +261,62 @@ paths:
       tags: [Painel do gestor]
       summary: Indicadores e funil de vendas (RF21)
       responses:
-        '200': { description: Totais por status, valores, propostas por técnico e uso do plano. }
+        '200': { description: 'Totais por status, valores, propostas por técnico, uso do plano e `funil` (MetricasFunil de todas as propostas).' }
         '401': { $ref: '#/components/responses/NaoAutenticado' }
         '403': { description: Somente Gestor Comercial. }
   /admin/propostas:
     get:
       tags: [Painel do gestor]
-      summary: Lista as propostas da empresa (RF22)
+      summary: Lista e filtra as propostas da empresa (SCRUM-92 / RF22)
+      description: |
+        Filtro por período (data de geração), técnico, status e cliente/número/cidade, com ordenação por qualquer
+        coluna (RF22, 2.1). Datas `AAAA-MM-DD` valem no horário de Brasília e incluem o dia inteiro; ISO completo
+        também é aceito. Sem filtros: todas, da mais nova para a mais antiga.
+      parameters:
+        - { $ref: '#/components/parameters/De' }
+        - { $ref: '#/components/parameters/Ate' }
+        - { $ref: '#/components/parameters/Tecnico' }
+        - name: status
+          in: query
+          description: Um ou vários status separados por vírgula (ex. `Aprovada,Recusada`).
+          schema: { type: string, example: 'Gerada,Em negociação' }
+        - name: busca
+          in: query
+          description: Trecho do nome do cliente, do número da proposta ou da cidade.
+          schema: { type: string }
+        - name: ordenar
+          in: query
+          schema: { type: string, enum: [cliente, numero, tecnico, potencia, valor, data, status], default: data }
+        - name: direcao
+          in: query
+          description: Padrão `desc` para data e `asc` para as demais colunas.
+          schema: { type: string, enum: [asc, desc] }
       responses:
-        '200': { description: Propostas com cliente, cidade, técnico, kWp, valor e status. }
+        '200': { description: 'Propostas com cliente, cidade, técnico, kWp, valor, status, data e `excedeuLimite`.' }
+        '400': { description: 'Status, data, período ou coluna de ordenação inválidos (mensagem explica).' }
+        '403': { description: Somente Gestor Comercial. }
+  /admin/metricas:
+    get:
+      tags: [Painel do gestor]
+      summary: Métricas do funil — taxa de conversão e tempo médio de fechamento (SCRUM-93 / RF21)
+      description: |
+        Calculadas com `calcularMetricasFunil` do `@lumini/domain` a partir das transições de status
+        (`status_versao`). Taxa de conversão = aprovadas ÷ encerradas (Aprovada + Recusada); tempo de fechamento =
+        da data de geração até o status final, em dias. Também quebra por técnico e por mês de geração.
+      parameters:
+        - { $ref: '#/components/parameters/De' }
+        - { $ref: '#/components/parameters/Ate' }
+        - { $ref: '#/components/parameters/Tecnico' }
+      responses:
+        '200':
+          description: '{ periodo, geral: MetricasFunil, porTecnico: MetricasFunil[], porMes: MetricasFunil[] }'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  geral: { $ref: '#/components/schemas/MetricasFunil' }
+        '400': { description: Período inválido. }
         '403': { description: Somente Gestor Comercial. }
   /admin/propostas/{id}/versoes:
     get:
@@ -370,7 +439,46 @@ paths:
       tags: [Painel do gestor]
       summary: Plano, uso do limite mensal e pedidos de upgrade (RF24 / RF28)
       responses:
-        '200': { description: Assinatura, propostas geradas no mês e solicitações de upgrade. }
+        '200': { description: 'Assinatura, `uso` (UsoPlano), planos disponíveis, solicitações de upgrade com o nome do técnico, `pendentes` e `historico` de trocas.' }
+  /admin/plano/upgrade:
+    post:
+      tags: [Painel do gestor]
+      summary: Contrata o upgrade de plano — cobrança simulada (SCRUM-94 / UC13 / D07)
+      description: |
+        Só o gestor contrata. Troca o plano na hora (o novo limite já vale no mês), grava o histórico com uma
+        referência `SIMULADA-AAAAMMDD-XXXXXXXX` (nada é cobrado no MVP), registra no Log de Auditoria e marca
+        como "Atendida" toda solicitação pendente dos técnicos — que recebem a mudança no próximo pull.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plano]
+              properties:
+                plano: { type: string, enum: [Mensal, Anual] }
+      responses:
+        '201': { description: O mesmo corpo de GET /admin/plano, já atualizado. }
+        '400': { description: Plano inválido ou Freemium. }
+        '409': { description: A empresa já está neste plano. }
+  /admin/plano/solicitacoes/{id}:
+    post:
+      tags: [Painel do gestor]
+      summary: Resolve o pedido de upgrade de um técnico (SCRUM-94 / RF28)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [Atendida, Recusada] }
+      responses:
+        '201': { description: O mesmo corpo de GET /admin/plano. }
+        '404': { description: Solicitação não encontrada nesta empresa. }
+        '409': { description: A solicitação já foi resolvida. }
   /admin/sincronizacoes:
     get:
       tags: [Painel do gestor]
@@ -387,7 +495,63 @@ components:
   responses:
     NaoAutenticado:
       description: Token ausente, inválido ou expirado. O app renova a sessão pelo refresh token.
+  parameters:
+    De:
+      name: de
+      in: query
+      description: Início do período (data de geração), `AAAA-MM-DD` no horário de Brasília, inclusive.
+      schema: { type: string, format: date, example: '2026-10-01' }
+    Ate:
+      name: ate
+      in: query
+      description: Fim do período, `AAAA-MM-DD`, inclusive (até 23:59:59 de Brasília).
+      schema: { type: string, format: date, example: '2026-10-31' }
+    Tecnico:
+      name: tecnico
+      in: query
+      description: Id do técnico responsável (vendedor).
+      schema: { type: string, example: tec-001 }
   schemas:
+    UsoPlano:
+      type: object
+      description: SCRUM-95 — mesma conta no app, no painel e na API (`calcularUsoPlano`, @lumini/domain).
+      properties:
+        tipo: { type: string, enum: [Freemium, Mensal, Anual] }
+        status: { type: string }
+        usadas: { type: integer, description: Propostas da empresa geradas no mês. }
+        limite: { type: integer, nullable: true, description: null = ilimitado. }
+        restantes: { type: integer, nullable: true }
+        fracaoUsada: { type: number }
+        atingido: { type: boolean }
+        perto: { type: boolean, description: Passou de 80% do limite. }
+        excedentes: { type: integer, description: Geradas offline além do limite (SCRUM-436). }
+        reiniciaEm: { type: string, format: date-time }
+        diasParaReiniciar: { type: integer }
+        solicitacaoPendente: { type: boolean, description: 'Só em /sync/plano.' }
+    MetricasFunil:
+      type: object
+      description: SCRUM-93 — `calcularMetricasFunil` (@lumini/domain). Taxas de 0 a 1; tempos em dias (1 casa).
+      properties:
+        total: { type: integer }
+        emAberto: { type: integer }
+        encerradas: { type: integer }
+        aprovadas: { type: integer }
+        recusadas: { type: integer }
+        taxaConversao: { type: number, nullable: true, description: aprovadas ÷ encerradas }
+        taxaAprovacaoGeral: { type: number, nullable: true, description: aprovadas ÷ total }
+        tempoMedioFechamentoDias: { type: number, nullable: true }
+        medianaFechamentoDias: { type: number, nullable: true }
+        tempoMedioAprovacaoDias: { type: number, nullable: true }
+        tempoMedioAteNegociacaoDias: { type: number, nullable: true }
+        ticketMedioAprovado: { type: number, nullable: true }
+        etapas:
+          type: object
+          properties:
+            geradas: { type: integer }
+            negociadas: { type: integer }
+            aprovadas: { type: integer }
+            taxaGeradaParaNegociacao: { type: number, nullable: true }
+            taxaNegociacaoParaAprovacao: { type: number, nullable: true }
     Sessao:
       type: object
       required: [tokenAcesso, refreshToken, usuario]

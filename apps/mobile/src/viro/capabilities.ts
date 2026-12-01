@@ -1,14 +1,48 @@
+import { useEffect, useState } from 'react';
+
 import { useAppStore } from '@/store/AppStore';
 
+import { verificarSuporteRA, type SuporteRA } from './viroNativo';
+
 /**
- * Verifica se a medição por RA está disponível (RF19 / RNF09).
- *
- * Nesta etapa a cena de RA é simulada em `ARMeasurementScene`, então a medição
- * por RA fica disponível sempre que o Modo Leve não foi ativado. Ao integrar o
- * ViroReact (development build), trocar por `ViroUtils.isARSupportedOnDevice`
- * e cair no Modo Leve quando a verificação for inconclusiva (RF19, 1a).
+ * Como a medição por RA vai rodar neste aparelho (RF04 / RF19 / RNF09):
+ * - `nativo`: ViroReact com ARCore/ARKit, câmera de verdade;
+ * - `simulado`: build sem o módulo nativo (web, Expo Go) — cena de
+ *   demonstração, com a mesma geometria da RA real;
+ * - `indisponivel`: Modo Leve ativo ou aparelho sem ARCore/ARKit → medição
+ *   manual (RN09);
+ * - `verificando`: consulta ao ARCore/ARKit em andamento.
  */
-export function useARAvailability(): { supported: boolean } {
+export type ModoRA = 'verificando' | 'nativo' | 'simulado' | 'indisponivel';
+
+export interface DisponibilidadeRA {
+  /** A tela de RA pode ser oferecida (nativa ou simulada). */
+  supported: boolean;
+  modo: ModoRA;
+  motivo?: string;
+}
+
+function modoDe(s: SuporteRA): ModoRA {
+  if (s.suportado) return 'nativo';
+  return s.semModuloNativo ? 'simulado' : 'indisponivel';
+}
+
+export function useARAvailability(): DisponibilidadeRA {
   const { lightMode } = useAppStore();
-  return { supported: !lightMode };
+  const [suporte, setSuporte] = useState<SuporteRA | null>(null);
+
+  useEffect(() => {
+    let ativo = true;
+    void verificarSuporteRA().then((s) => {
+      if (ativo) setSuporte(s);
+    });
+    return () => {
+      ativo = false;
+    };
+  }, []);
+
+  if (lightMode) return { supported: false, modo: 'indisponivel', motivo: 'Modo Leve ativo nas preferências.' };
+  if (!suporte) return { supported: true, modo: 'verificando' };
+  const modo = modoDe(suporte);
+  return { supported: modo !== 'indisponivel', modo, ...(suporte.motivo ? { motivo: suporte.motivo } : {}) };
 }

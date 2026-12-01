@@ -57,3 +57,9 @@ export * from './financeiro/precificacao';
 
 // SCRUM-88 — CO₂ evitado (Misael)
 export * from './ambiental/calcularCO2Evitado';
+
+// SCRUM-94 / SCRUM-95 — planos e uso do limite mensal por empresa (RN05/D11)
+export * from './plano/usoPlano';
+
+// SCRUM-93 — métricas do funil (taxa de conversão, tempo médio de fechamento)
+export * from './funil/metricasFunil';

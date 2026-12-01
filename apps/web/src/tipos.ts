@@ -1,6 +1,39 @@
 import type { StatusProposta, AcaoGestor } from '@lumini/sync';
+import type { DefinicaoPlano, MetricasFunil, TipoPlano, UsoPlano } from '@lumini/domain';
 
-export type { StatusProposta, AcaoGestor };
+export type { StatusProposta, AcaoGestor, MetricasFunil, TipoPlano, UsoPlano, DefinicaoPlano };
+
+/** SCRUM-93 — GET /admin/metricas. */
+export interface MetricasPainel {
+  periodo: { de: string | null; ate: string | null; tecnico: string | null };
+  geral: MetricasFunil;
+  porTecnico: Array<{ id: string; nome: string } & MetricasFunil>;
+  porMes: Array<{ mes: string } & MetricasFunil>;
+}
+
+/** SCRUM-94 — pedido de upgrade de um técnico (RF28). */
+export interface SolicitacaoUpgrade {
+  id_solicitacao: string;
+  status: 'Pendente' | 'Atendida' | 'Recusada' | string;
+  mensagem?: string | null;
+  plano_desejado?: string | null;
+  nomeSolicitante: string | null;
+  criadaEm: string;
+  atualizadaEm: string;
+  resolvido_em?: string | null;
+}
+
+export interface HistoricoAssinatura {
+  id: string;
+  planoAnterior: TipoPlano;
+  planoNovo: TipoPlano;
+  valor: number;
+  ciclo: 'mensal' | 'anual' | null;
+  referencia: string;
+  solicitacoesAtendidas: number;
+  em: string;
+  usuario: string | null;
+}
 
 export interface PropostaLista {
   id: string;
@@ -22,13 +55,18 @@ export interface PropostaLista {
 }
 
 export interface Plano {
-  tipo: string;
+  tipo: TipoPlano;
   status: string;
   limiteMes: number | null;
   usadasMes: number;
+  /** SCRUM-95: restantes, se atingiu e quando zera. */
+  uso: UsoPlano;
   acimaDoLimiteMes: number;
   inicioEm: string | null;
-  solicitacoesUpgrade: Array<Record<string, unknown> & { criadaEm: string }>;
+  planos: DefinicaoPlano[];
+  solicitacoesUpgrade: SolicitacaoUpgrade[];
+  pendentes: number;
+  historico: HistoricoAssinatura[];
 }
 
 export interface Resumo {
@@ -44,6 +82,8 @@ export interface Resumo {
     taxaConversao: number | null;
     ticketMedio: number;
   };
+  /** SCRUM-93: métricas do funil de todas as propostas. */
+  funil: MetricasFunil;
   porTecnico: Array<{ id: string; nome: string; propostas: number; aprovadas: number; valorAprovado: number }>;
   porMes: Array<{ mes: string; propostas: number; valor: number; aprovadas: number }>;
   ultimasSincronizacoes: LogSync[];

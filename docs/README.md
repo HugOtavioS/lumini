@@ -19,6 +19,8 @@
 - [`arquitetura/Lumini_Arquitetura_v1.2.md`](arquitetura/Lumini_Arquitetura_v1.2.md) — Documento de Arquitetura de Software (DAS)
 - [`arquitetura/Stacks_Mobile_v1.1.md`](arquitetura/Stacks_Mobile_v1.1.md) — documentação das stacks do aplicativo mobile (React Native + ViroReact)
 - [`arquitetura/Sincronizacao_Offline_v1.0.md`](arquitetura/Sincronizacao_Offline_v1.0.md) — fila de sincronização, conflito de edição offline e limite de armazenamento local (SCRUM-82, SCRUM-83, SCRUM-86 e SCRUM-87)
+- [`integracao/Pontos_Integracao_ERP_CRM_v1.0.md`](integracao/Pontos_Integracao_ERP_CRM_v1.0.md) — especificação (não implementada) dos pontos de integração futura com ERP/CRM: eventos, webhooks, API de entrada, autenticação e modelo de dados (SCRUM-96)
+- [`api/openapi.yaml`](api/openapi.yaml) — contrato da API (inclui filtros de propostas, métricas do funil, upgrade de plano e a política de HTTPS)
 
 ## Dados
 

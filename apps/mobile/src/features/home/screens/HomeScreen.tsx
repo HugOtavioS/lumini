@@ -4,6 +4,8 @@ import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText, Button, Card, IconBox, ProgressBar, Screen } from '@/components';
+import { calcularUsoPlano } from '@lumini/domain';
+
 import { PLAN_WARNING_RATIO } from '@/domain/parameters';
 import { isSyncable } from '@/domain/services/proposalRules';
 import { UpgradeRequestedSheet } from '@/features/plan/UpgradeRequestedSheet';
@@ -21,7 +23,7 @@ function isThisMonth(iso: string | undefined): boolean {
 }
 
 export default function HomeScreen() {
-  const { technician, isOnline, proposals, planUsed, planLimit, requestUpgrade, isSyncing } = useAppStore();
+  const { technician, isOnline, proposals, planUsed, planLimit, planType, requestUpgrade, isSyncing } = useAppStore();
   // SCRUM-84: pendências e erros no indicador global.
   const pendingSync = proposals.filter((p) => p.syncStatus !== 'sincronizado' && isSyncable(p.status));
   const syncErrors = pendingSync.filter((p) => p.syncStatus === 'erro').length;
@@ -41,7 +43,15 @@ export default function HomeScreen() {
     [proposals],
   );
 
-  const planRatio = planUsed / planLimit;
+  // SCRUM-95: uso do limite da empresa (todos os técnicos), quanto resta e quando zera.
+  const planUsage = calcularUsoPlano({ usadas: planUsed, limite: planLimit });
+  const planRatio = planUsage.fracaoUsada;
+  const planDetail =
+    planUsage.restantes === null
+      ? 'Propostas ilimitadas'
+      : planUsage.atingido
+        ? `Limite atingido · libera em ${planUsage.diasParaReiniciar} ${planUsage.diasParaReiniciar === 1 ? 'dia' : 'dias'}`
+        : `${planUsage.restantes === 1 ? 'Resta 1 proposta' : `Restam ${planUsage.restantes} propostas`} · zera em ${planUsage.diasParaReiniciar} ${planUsage.diasParaReiniciar === 1 ? 'dia' : 'dias'}`;
 
   function startInstallation() {
     draft.start();
@@ -105,15 +115,20 @@ export default function HomeScreen() {
         <IconBox icon={Zap} size={40} background={orange[100]} />
         <View style={styles.planBody}>
           <AppText variant="bodySmall" weight="semibold">
-            Plano Free: {planUsed}/{planLimit} propostas este mês
+            Plano {planType === 'Freemium' ? 'Free' : planType}: {planUsed}/{planLimit ?? '∞'} propostas da empresa este mês
           </AppText>
-          <ProgressBar progress={planRatio} />
+          {planLimit !== null && <ProgressBar progress={planRatio} />}
+          <AppText variant="caption" color={planUsage.atingido ? semantic.error : colors.textSecondary}>
+            {planDetail}
+          </AppText>
         </View>
-        <Pressable onPress={handleUpgrade} accessibilityRole="button" hitSlop={8}>
-          <AppText variant="bodySmall" weight="bold" color={orange[500]}>
-            Upgrade
-          </AppText>
-        </Pressable>
+        {planType !== 'Anual' && (
+          <Pressable onPress={handleUpgrade} accessibilityRole="button" hitSlop={8}>
+            <AppText variant="bodySmall" weight="bold" color={orange[500]}>
+              Upgrade
+            </AppText>
+          </Pressable>
+        )}
       </View>
 
       <View style={styles.stats}>

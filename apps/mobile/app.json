@@ -27,7 +27,31 @@
       "expo-router",
       "expo-status-bar",
       "expo-font",
-      "expo-background-task"
+      "expo-background-task",
+      [
+        "@reactvision/react-viro",
+        {
+          "telemetry": false,
+          "ios": {
+            "cameraUsagePermission": "O Lumini usa a câmera para medir o telhado com Realidade Aumentada.",
+            "microphoneUsagePermission": "O Lumini não grava áudio; a biblioteca de Realidade Aumentada exige esta declaração.",
+            "photosPermission": "O Lumini pode anexar fotos do telhado à medição.",
+            "savePhotosPermission": "O Lumini pode salvar fotos do telhado tiradas durante a medição.",
+            "locationUsagePermission": "O Lumini usa a localização para alinhar a medição do telhado ao Norte."
+          },
+          "android": {
+            "xRMode": ["AR"]
+          }
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "O Lumini usa a bússola e a localização para saber para onde o telhado está voltado.",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "isAndroidBackgroundLocationEnabled": false
+        }
+      ]
     ],
     "scheme": "lumini",
     "experiments": {

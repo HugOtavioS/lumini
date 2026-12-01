@@ -22,6 +22,26 @@ Para o app sincronizar de verdade: `EXPO_PUBLIC_API_URL=http://<ip-do-computador
 
 Variáveis (opcional, `apps/api/.env`): `PORT`, `LUMINI_DB`, `JWT_SECRET` (obrigatória em produção), `LUMINI_SEED=nao`, `CORS_ORIGENS`, e os limites de uso (SCRUM-32): `LIMITE_REQ_MINUTO` (300), `LIMITE_TENTATIVAS_LOGIN` (5), `LIMITE_CORPO` (2mb) e `CONFIAR_PROXY=sim` quando estiver atrás de Nginx/ALB na EC2.
 
+### HTTPS/TLS (SCRUM-100 / RNF06)
+
+| Variável | Efeito |
+|---|---|
+| `EXIGIR_HTTPS=sim` | Requisição em HTTP puro recebe **403** (sem redirecionar: o token já teria viajado aberto). Padrão: `sim` com `NODE_ENV=production` e `nao` em desenvolvimento. `GET /saude` fica livre para o health check |
+| `CONFIAR_PROXY=sim` | Atrás do ALB/Nginx que termina o TLS: a API passa a confiar no `X-Forwarded-Proto`. **Sem ela, o cabeçalho é ignorado**, para um cliente não conseguir "fingir" HTTPS |
+| `TLS_CERT` / `TLS_KEY` | Caminhos do certificado e da chave (PEM): a API sobe direto em HTTPS (TLS 1.2+) |
+| `HSTS_MAX_AGE_S` | `Strict-Transport-Security` nas respostas HTTPS (padrão 1 ano; `0` desliga) |
+
+Em produção a API **não sobe** com `NODE_TLS_REJECT_UNAUTHORIZED=0`, que desligaria a validação de certificados. Os clientes também recusam `http://` fora da rede local: o painel e o app nos builds de produção, e a fila do `@lumini/sync` (`exigirUrlSegura`).
+
+### Rotas novas (Sprint 5)
+
+- `GET /admin/propostas?de&ate&tecnico&status=A,B&busca&ordenar&direcao`: listagem e filtro (SCRUM-92 / RF22).
+- `GET /admin/metricas?de&ate&tecnico`: taxa de conversão, tempo médio de fechamento e conversão por etapa (SCRUM-93).
+- `POST /admin/plano/upgrade` `{ plano }` e `POST /admin/plano/solicitacoes/:id` `{ status }`: upgrade com cobrança simulada e resolução dos pedidos dos técnicos (SCRUM-94). Migração 7: `historico_assinatura`.
+- `GET /sync/plano`: uso do limite mensal da empresa para o app (SCRUM-95).
+
+Contrato completo em `docs/api/openapi.yaml`.
+
 ## Banco
 
 `src/db/migracoes.ts` (SCRUM-29): empresa, usuário, assinatura, catálogo, `registro_sync` (registros versionados do contrato) com views `vw_cliente`, `vw_instalacao`, `vw_proposta`, `vw_item_proposta`, logs de auditoria e de sincronização, base de contingência. Toda tabela de negócio tem `id_empresa`.
@@ -36,4 +56,4 @@ Só a pasta `src/db/` muda:
 
 ## Testes
 
-`npm test -w @lumini/api` — 11 testes de ponta a ponta (login, 401/403, a fila real do app enviando por HTTP, RN11 no painel, carteira do técnico no pull, multi-tenant, catálogo, usuários, persistência após reiniciar).
+`npm test -w @lumini/api` — testes de ponta a ponta: login, 401/403, a fila real do app enviando por HTTP, RN11 no painel, carteira do técnico no pull, multi-tenant, catálogo, usuários, persistência após reiniciar, editor e limitador. Também `test/painel.test.ts` (filtros, métricas, plano e upgrade) e `test/https.test.ts` (HTTPS obrigatório, HSTS, proxy).

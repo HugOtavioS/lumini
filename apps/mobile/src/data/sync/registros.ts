@@ -211,6 +211,8 @@ export function registroDaSolicitacao(request: UpgradeRequest, ctx: ContextoSync
         id_usuario_solicitante: ctx.idUsuario,
         mensagem: request.message ?? null,
         status: 'Pendente',
+        // A data do pedido fica no registro: updated_at muda quando o gestor resolve (SCRUM-94).
+        criado_em: request.createdAt,
       },
     },
     baseUpdatedAt: null,

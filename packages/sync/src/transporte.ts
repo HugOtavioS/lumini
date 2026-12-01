@@ -7,6 +7,7 @@
  */
 import type { RequisicaoPush, RespostaPush } from './contrato';
 import { ESPERA_MAXIMA_RETRY_AFTER_MS } from './fila/backoff';
+import { exigirUrlSegura } from './seguranca/urlSegura';
 
 export interface TransporteSync {
   enviar(requisicao: RequisicaoPush): Promise<RespostaPush>;
@@ -98,6 +99,11 @@ export interface OpcoesTransporteHttp {
   tempoLimiteMs?: number;
   /** Caminho do push (padrão `/sync/push`; o SCRUM-67 confirma o endereço). */
   caminho?: string;
+  /**
+   * SCRUM-100 (RNF06): aceita `http://` só em endereços locais de
+   * desenvolvimento. Builds de produção passam `false` (só HTTPS). Padrão: true.
+   */
+  permitirHttpLocal?: boolean;
 }
 
 function ehRespostaPush(valor: unknown): valor is RespostaPush {
@@ -108,6 +114,8 @@ function ehRespostaPush(valor: unknown): valor is RespostaPush {
 
 /** Transporte HTTP do push (POST JSON com o token no cabeçalho Authorization). */
 export function criarTransporteHttp(opcoes: OpcoesTransporteHttp): TransporteSync {
+  // RNF06: falha já na criação, para a fila nunca tentar mandar o token em texto puro.
+  const urlBase = exigirUrlSegura(opcoes.urlBase, { permitirHttpLocal: opcoes.permitirHttpLocal ?? true });
   const tempoLimite = opcoes.tempoLimiteMs ?? 20_000;
   const caminho = opcoes.caminho ?? '/sync/push';
   return {
@@ -127,7 +135,7 @@ export function criarTransporteHttp(opcoes: OpcoesTransporteHttp): TransporteSyn
         rejeitarPorTempo(new ErroDeRede(mensagemTempo));
       }, tempoLimite);
       try {
-        const envio = fetchFn(`${opcoes.urlBase}${caminho}`, {
+        const envio = fetchFn(`${urlBase}${caminho}`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

@@ -10,6 +10,9 @@ export * from './contrato';
 export * from './sql';
 export * from './transporte';
 
+// SCRUM-100 — HTTPS/TLS obrigatório (RNF06)
+export * from './seguranca/urlSegura';
+
 // SCRUM-82 — fila persistente com retentativa e backoff exponencial
 export * from './fila/backoff';
 export * from './fila/migracoes';

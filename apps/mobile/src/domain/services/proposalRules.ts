@@ -30,8 +30,9 @@ export function countsTowardPlan(sourceStatus: ProposalStatus | null): boolean {
   return sourceStatus !== 'reaberta';
 }
 
-export function isPlanLimitReached(usedThisMonth: number, limit = FREE_PLAN_MONTHLY_LIMIT): boolean {
-  return usedThisMonth >= limit;
+/** RN05: `null` = plano sem limite (Anual). */
+export function isPlanLimitReached(usedThisMonth: number, limit: number | null = FREE_PLAN_MONTHLY_LIMIT): boolean {
+  return limit !== null && usedThisMonth >= limit;
 }
 
 export function proposalNumber(year: number, sequence: number): string {

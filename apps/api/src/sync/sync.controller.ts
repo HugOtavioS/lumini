@@ -5,7 +5,7 @@ import { AuthGuard, Usuario } from '../auth/auth.guard';
 import type { UsuarioAutenticado } from '../auth/auth.service';
 import { randomUUID } from 'node:crypto';
 
-import { AVISO_LIMITE, limiteDaEmpresa, propostasAcimaDoLimite } from '../admin/limitePlano';
+import { AVISO_LIMITE, limiteDaEmpresa, propostasAcimaDoLimite, usoDoPlano } from '../admin/limitePlano';
 import { lerParametros } from '../admin/parametros';
 import { BancoService } from '../banco.service';
 
@@ -53,6 +53,21 @@ export class SyncController {
       return { ...r, avisos: [...r.avisos, AVISO_LIMITE(limite)] };
     });
     return { ...resposta, resultados };
+  }
+
+  /**
+   * GET /sync/plano — SCRUM-95: uso do limite mensal da **empresa** (todos os
+   * técnicos juntos), quanto resta e quando zera, para o app mostrar antes do
+   * bloqueio. Inclui se o próprio técnico já tem um pedido de upgrade pendente.
+   */
+  @Get('plano')
+  plano(@Usuario() usuario: UsuarioAutenticado) {
+    const pendente = this.bd.banco.um(
+      `SELECT 1 FROM registro_sync WHERE entidade = 'SolicitacaoUpgrade' AND id_empresa = ?
+          AND json_extract(dados, '$.status') = 'Pendente' AND json_extract(dados, '$.id_usuario_solicitante') = ?`,
+      usuario.idEmpresa, usuario.idUsuario,
+    );
+    return { ...usoDoPlano(this.bd.banco, usuario.idEmpresa), solicitacaoPendente: Boolean(pendente) };
   }
 
   /** GET /sync/parametros — parâmetros comerciais da empresa para o app (SCRUM-433, RN03/RN06). */

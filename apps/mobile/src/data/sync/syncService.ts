@@ -168,7 +168,7 @@ export class QueueSyncService implements SyncService {
     let service: QueueSyncService | null = null;
     const fila = await FilaSincronizacao.abrir({
       banco: db,
-      transporte: criarTransporteHttp({ urlBase: config.apiUrl, obterToken: options.getToken }),
+      transporte: criarTransporteHttp({ urlBase: config.apiUrl, obterToken: options.getToken, permitirHttpLocal: config.permitirHttpLocal }),
       idDispositivo,
       idUsuario: options.ctx.idUsuario,
       conectividade: { estaOnline: () => onlineRef.value },

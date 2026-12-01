@@ -217,9 +217,27 @@ CREATE OR REPLACE VIEW vw_item_proposta AS
     FROM registro_sync r, jsonb_array_elements(COALESCE(r.dados->'itens', '[]'::jsonb)) AS i
    WHERE r.entidade = 'Proposta';
 
+-- 7. Histórico de assinatura (SCRUM-94): troca de plano com cobrança simulada --
+CREATE TABLE IF NOT EXISTS historico_assinatura (
+  id_historico           TEXT PRIMARY KEY,
+  id_empresa             TEXT NOT NULL REFERENCES empresa (id_empresa),
+  plano_anterior         TEXT NOT NULL CHECK (plano_anterior IN ('Freemium', 'Mensal', 'Anual')),
+  plano_novo             TEXT NOT NULL CHECK (plano_novo IN ('Freemium', 'Mensal', 'Anual')),
+  limite_anterior        INTEGER,
+  limite_novo            INTEGER,
+  valor                  NUMERIC(12,2) NOT NULL CHECK (valor >= 0),
+  ciclo                  TEXT CHECK (ciclo IN ('mensal', 'anual')),
+  referencia_cobranca    TEXT NOT NULL,
+  solicitacoes_atendidas JSONB NOT NULL DEFAULT '[]'::jsonb,
+  id_usuario             TEXT NOT NULL REFERENCES usuario (id_usuario),
+  criado_em              TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_historico_assinatura_empresa ON historico_assinatura (id_empresa, criado_em);
+
 INSERT INTO schema_migracoes (versao, nome) VALUES
   (1, 'empresa_usuario_assinatura'), (2, 'catalogo_equipamentos'),
-  (3, 'sincronizacao_e_logs'), (4, 'views_relacionais'), (5, 'parametros_comerciais'), (6, 'proposta_versao')
+  (3, 'sincronizacao_e_logs'), (4, 'views_relacionais'), (5, 'parametros_comerciais'), (6, 'proposta_versao'),
+  (7, 'historico_assinatura')
 ON CONFLICT (versao) DO NOTHING;
 
 COMMIT;

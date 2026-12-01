@@ -229,6 +229,29 @@ export const MIGRACOES_API: readonly MigracaoApi[] = [
       );
       CREATE INDEX ix_proposta_versao_empresa ON proposta_versao (id_empresa);`,
   },
+  {
+    versao: 7,
+    nome: 'historico_assinatura',
+    // SCRUM-94 (RF24 / UC13 / D07): cada troca de plano feita pelo gestor, com a
+    // cobrança simulada do MVP (sem pagamento real) e as solicitações dos
+    // técnicos (RF28) que ela atendeu.
+    sql: `
+      CREATE TABLE historico_assinatura (
+        id_historico   TEXT PRIMARY KEY NOT NULL,
+        id_empresa     TEXT NOT NULL REFERENCES empresa (id_empresa),
+        plano_anterior TEXT NOT NULL CHECK (plano_anterior IN ('Freemium', 'Mensal', 'Anual')),
+        plano_novo     TEXT NOT NULL CHECK (plano_novo IN ('Freemium', 'Mensal', 'Anual')),
+        limite_anterior INTEGER,
+        limite_novo    INTEGER,
+        valor          REAL NOT NULL CHECK (valor >= 0),
+        ciclo          TEXT CHECK (ciclo IN ('mensal', 'anual')),
+        referencia_cobranca TEXT NOT NULL,
+        solicitacoes_atendidas TEXT NOT NULL DEFAULT '[]',
+        id_usuario     TEXT NOT NULL REFERENCES usuario (id_usuario),
+        criado_em      TEXT NOT NULL
+      );
+      CREATE INDEX ix_historico_assinatura_empresa ON historico_assinatura (id_empresa, criado_em);`,
+  },
 ];
 
 /** Aplica as migrações pendentes, cada uma numa transação. Devolve as versões aplicadas. */

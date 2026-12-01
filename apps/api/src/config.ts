@@ -9,6 +9,9 @@
 //   LIMITE_TENTATIVAS_LOGIN=5          (senhas erradas por e-mail + IP em 15 min)
 //   LIMITE_CORPO=2mb                   (tamanho máximo do corpo das requisições)
 //   CONFIAR_PROXY=sim                  (atrás de Nginx/ALB na EC2: usa o IP do X-Forwarded-For)
+//   EXIGIR_HTTPS=sim                   (SCRUM-100; padrão: sim em produção, não em desenvolvimento)
+//   TLS_CERT=/caminho/cert.pem         (opcional: a API sobe direto em HTTPS)
+//   TLS_KEY=/caminho/chave.pem
 
 export interface ConfigApi {
   porta: number;
@@ -21,6 +24,8 @@ export interface ConfigApi {
   validadeRefreshS: number;
   /** SCRUM-32 — limitação de uso. */
   limites: { requisicoesPorMinuto: number; tentativasLogin: number; janelaLoginS: number; corpoMaximo: string; confiarProxy: boolean };
+  /** SCRUM-100 (RNF06) — HTTPS/TLS obrigatório. */
+  seguranca: { exigirHttps: boolean; hstsMaxAgeS: number; tls: { cert: string; chave: string } | null };
 }
 
 export const CONFIG = Symbol('CONFIG');
@@ -32,6 +37,14 @@ export function lerConfig(env: NodeJS.ProcessEnv = process.env): ConfigApi {
   if (segredoJwt === SEGREDO_DESENVOLVIMENTO && env.NODE_ENV === 'production') {
     throw new Error('Defina JWT_SECRET para rodar em produção.');
   }
+  const producao = env.NODE_ENV === 'production';
+  // RNF06: validação de certificado nunca desligada em produção (afeta todo fetch/https do Node).
+  if (producao && env.NODE_TLS_REJECT_UNAUTHORIZED === '0') {
+    throw new Error('NODE_TLS_REJECT_UNAUTHORIZED=0 desliga a validação de certificados TLS. Remova-a para rodar em produção (RNF06).');
+  }
+  const cert = env.TLS_CERT?.trim() ?? '';
+  const chave = env.TLS_KEY?.trim() ?? '';
+  if ((cert === '') !== (chave === '')) throw new Error('Defina TLS_CERT e TLS_KEY juntas para a API subir em HTTPS.');
   const origens = env.CORS_ORIGENS?.split(',').map((o) => o.trim()).filter(Boolean);
   return {
     porta: Number(env.PORT) || 3000,
@@ -47,6 +60,11 @@ export function lerConfig(env: NodeJS.ProcessEnv = process.env): ConfigApi {
       janelaLoginS: 15 * 60,
       corpoMaximo: env.LIMITE_CORPO?.trim() || '2mb',
       confiarProxy: (env.CONFIAR_PROXY ?? 'nao').toLowerCase() === 'sim',
+    },
+    seguranca: {
+      exigirHttps: (env.EXIGIR_HTTPS ?? (producao ? 'sim' : 'nao')).toLowerCase() === 'sim',
+      hstsMaxAgeS: inteiro(env.HSTS_MAX_AGE_S, 31_536_000),
+      tls: cert && chave ? { cert, chave } : null,
     },
   };
 }

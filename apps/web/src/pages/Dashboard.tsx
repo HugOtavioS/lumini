@@ -1,10 +1,104 @@
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { ArrowRight, BadgeCheck, Clock, FileText, TrendingUp } from 'lucide-react';
+import { ArrowRight, BadgeCheck, Clock, FileText, Timer, TrendingUp } from 'lucide-react';
 
-import { api } from '../api';
-import { Aviso, Carregando, SeloStatus, Topo, useDados } from '../components/comum';
-import { brl, brlCurto, dataHora, haQuanto, mesCurto, num, pct } from '../formato';
-import type { Resumo, StatusProposta } from '../tipos';
+import { api, query } from '../api';
+import { Aviso, Carregando, Topo, useDados } from '../components/comum';
+import { brl, brlCurto, dataHora, dias, haQuanto, mesCurto, num, pct } from '../formato';
+import type { MetricasPainel, Resumo, StatusProposta } from '../tipos';
+
+const PERIODOS = [
+  { rotulo: 'Últimos 30 dias', dias: 30 },
+  { rotulo: 'Últimos 90 dias', dias: 90 },
+  { rotulo: 'Últimos 6 meses', dias: 182 },
+  { rotulo: 'Último ano', dias: 365 },
+  { rotulo: 'Todo o período', dias: 0 },
+];
+
+/** Data (AAAA-MM-DD, horário local) de `n` dias atrás. */
+const diasAtras = (n: number) => {
+  const d = new Date(Date.now() - n * 86_400_000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+// SCRUM-93 / SCRUM-26: métricas do funil no período e técnico escolhidos (GET /admin/metricas).
+function MetricasFunil({ tecnicos }: { tecnicos: Array<{ id: string; nome: string }> }) {
+  const [periodo, setPeriodo] = useState(182);
+  const [tecnico, setTecnico] = useState('');
+  const filtro = query({ de: periodo ? diasAtras(periodo) : null, tecnico });
+  const { dados, erro, carregando } = useDados(() => api.get<MetricasPainel>(`/admin/metricas${filtro}`), [filtro]);
+  const g = dados?.geral;
+  const linkPropostas = (status: string) => `/propostas${query({ status, de: periodo ? diasAtras(periodo) : null, tecnico })}`;
+
+  return (
+    <section className="cartao">
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+        <div>
+          <h2>Métricas do funil</h2>
+          <div className="sub">Conversão e tempo de fechamento, pela data de geração da proposta</div>
+        </div>
+        <div className="filtros" style={{ marginLeft: 'auto' }}>
+          <select className="entrada" style={{ width: 190 }} value={tecnico} onChange={(e) => setTecnico(e.target.value)} aria-label="Técnico">
+            <option value="">Todos os técnicos</option>
+            {tecnicos.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
+          </select>
+          <select className="entrada" style={{ width: 180 }} value={periodo} onChange={(e) => setPeriodo(Number(e.target.value))} aria-label="Período">
+            {PERIODOS.map((p) => <option key={p.dias} value={p.dias}>{p.rotulo}</option>)}
+          </select>
+        </div>
+      </div>
+      {erro && <div style={{ marginTop: 12 }}><Aviso tipo="erro">{erro}</Aviso></div>}
+      {carregando && !dados ? <Carregando /> : g && (
+        <>
+          <div className="metricas">
+            <div className="item">
+              <div className="contagem">Taxa de conversão</div>
+              <div className="valor num">{pct(g.taxaConversao)}</div>
+              <div className="contagem">{g.aprovadas} aprovadas de {g.encerradas} encerradas</div>
+            </div>
+            <div className="item">
+              <div className="contagem">Tempo médio de fechamento</div>
+              <div className="valor num">{dias(g.tempoMedioFechamentoDias)}</div>
+              <div className="contagem">mediana {dias(g.medianaFechamentoDias)}</div>
+            </div>
+            <div className="item">
+              <div className="contagem">Tempo até aprovar</div>
+              <div className="valor num">{dias(g.tempoMedioAprovacaoDias)}</div>
+              <div className="contagem">só as aprovadas</div>
+            </div>
+            <div className="item">
+              <div className="contagem">Aprovação geral</div>
+              <div className="valor num">{pct(g.taxaAprovacaoGeral)}</div>
+              <div className="contagem">{g.aprovadas} de {g.total} geradas</div>
+            </div>
+            <div className="item">
+              <div className="contagem">Ticket médio aprovado</div>
+              <div className="valor num">{g.ticketMedioAprovado === null ? '—' : brlCurto(g.ticketMedioAprovado)}</div>
+              <div className="contagem">{g.emAberto} em aberto</div>
+            </div>
+          </div>
+          <div className="etapas" aria-label="Conversão por etapa">
+            <Link to={linkPropostas('')} className="etapa"><div className="contagem">Geradas</div><strong className="num">{g.etapas.geradas}</strong></Link>
+            <div className="seta">{pct(g.etapas.taxaGeradaParaNegociacao)} →<br /><small>em {dias(g.tempoMedioAteNegociacaoDias)}</small></div>
+            <Link to={linkPropostas('Em negociação,Aprovada,Recusada')} className="etapa"><div className="contagem">Negociadas</div><strong className="num">{g.etapas.negociadas}</strong></Link>
+            <div className="seta">{pct(g.etapas.taxaNegociacaoParaAprovacao)} →</div>
+            <Link to={linkPropostas('Aprovada')} className="etapa"><div className="contagem">Aprovadas</div><strong className="num">{g.etapas.aprovadas}</strong></Link>
+          </div>
+          {dados.porTecnico.length > 1 && (
+            <table style={{ marginTop: 16 }}>
+              <thead><tr><th>Técnico</th><th className="direita">Geradas</th><th className="direita">Conversão</th><th className="direita">Fechamento médio</th></tr></thead>
+              <tbody>
+                {dados.porTecnico.map((t) => (
+                  <tr key={t.id}><td className="forte">{t.nome}</td><td className="direita num">{t.total}</td><td className="direita num">{pct(t.taxaConversao)}</td><td className="direita num">{dias(t.tempoMedioFechamentoDias)}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
 
 const FUNIL: Array<{ status: StatusProposta; rotulo: string; cor: string; fundo: string }> = [
   { status: 'Gerada', rotulo: 'Gerada (enviada ao cliente)', cor: 'linear-gradient(90deg, #f97316, #fdba74)', fundo: '#fff7ed' },
@@ -47,15 +141,21 @@ export function Dashboard() {
             <div className="nota verde">{propostas.porStatus.Aprovada ?? 0} aprovadas de {(propostas.porStatus.Aprovada ?? 0) + (propostas.porStatus.Recusada ?? 0)} encerradas</div>
           </div>
           <div className="cartao kpi">
-            <div className="rotulo">Aguardando resposta <span className="icone"><Clock size={18} /></span></div>
-            <div className="valor num">{aguardando}</div>
-            <div className="nota">propostas pendentes de decisão</div>
+            <div className="rotulo">Tempo médio de fechamento <span className="icone"><Timer size={18} /></span></div>
+            <div className="valor num">{dias(dados.funil.tempoMedioFechamentoDias)}</div>
+            <div className="nota"><Clock size={13} style={{ verticalAlign: -2 }} /> {aguardando} {aguardando === 1 ? 'proposta aguardando' : 'propostas aguardando'} decisão</div>
           </div>
           <div className="cartao kpi destaque">
             <div className="rotulo">Limite de propostas <span className="selo" style={{ background: 'rgba(255,255,255,.2)', color: '#fff' }}>Plano {plano.tipo}</span></div>
             <div className="valor num">{plano.usadasMes}<small style={{ fontSize: 16, fontWeight: 500 }}> / {plano.limiteMes ?? '∞'}</small></div>
             <div className="barra" style={{ margin: '4px 0 10px' }}><i style={{ width: `${usoPlano * 100}%` }} /></div>
-            <Link to="/plano" className="nota" style={{ textDecoration: 'underline', fontWeight: 600, color: '#fff' }}>Ver plano <ArrowRight size={13} style={{ verticalAlign: -2 }} /></Link>
+            {/* SCRUM-95: quanto resta e quando zera, para o bloqueio não pegar ninguém de surpresa. */}
+            <div className="nota">
+              {plano.uso.restantes === null ? 'Propostas ilimitadas' : plano.uso.atingido ? 'Limite atingido' : `Restam ${plano.uso.restantes}`} · zera em {plano.uso.diasParaReiniciar} {plano.uso.diasParaReiniciar === 1 ? 'dia' : 'dias'}
+            </div>
+            <Link to="/plano" className="nota" style={{ textDecoration: 'underline', fontWeight: 600, color: '#fff' }}>
+              {plano.pendentes > 0 ? `${plano.pendentes} ${plano.pendentes === 1 ? 'pedido' : 'pedidos'} de upgrade` : 'Ver plano'} <ArrowRight size={13} style={{ verticalAlign: -2 }} />
+            </Link>
           </div>
         </div>
 
@@ -99,6 +199,8 @@ export function Dashboard() {
             </div>
           </section>
         </div>
+
+        <MetricasFunil tecnicos={dados.porTecnico.map((t) => ({ id: t.id, nome: t.nome }))} />
 
         <div className="grade g2">
           <section className="cartao">

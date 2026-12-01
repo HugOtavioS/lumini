@@ -201,3 +201,22 @@ td.forte { font-weight: 600; }
 table.versoes td { padding: 6px 4px; font-size: 13px; white-space: nowrap; }
 table.versoes tr.vendo td { background: var(--azul-100); }
 table.versoes a { color: var(--verde-texto); font-weight: 700; }
+
+/* SCRUM-92 — ordenação por coluna e link de "limpar filtros" */
+th .ordenar { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; font: inherit; color: inherit; }
+th.direita .ordenar { flex-direction: row-reverse; }
+th .ordenar:focus-visible { outline: 2px solid var(--laranja-400); outline-offset: 2px; border-radius: 4px; }
+button.link { all: unset; cursor: pointer; color: var(--laranja-600); font-weight: 600; text-decoration: underline; }
+
+/* SCRUM-93 — métricas do funil */
+.metricas { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; margin-top: 16px; }
+.metricas .item { border: 1px solid var(--borda); border-radius: 12px; padding: 14px 16px; }
+.metricas .item .valor { font-size: 24px; font-weight: 800; margin-top: 4px; letter-spacing: -0.02em; }
+.etapas { display: flex; align-items: stretch; gap: 8px; margin-top: 18px; flex-wrap: wrap; }
+.etapas .etapa { flex: 1; min-width: 120px; background: var(--azul-50); border-radius: 10px; padding: 10px 14px; }
+.etapas .seta { align-self: center; color: var(--texto-2); font-size: 13px; font-weight: 600; text-align: center; }
+
+/* SCRUM-94 — plano e assinatura */
+.cobranca { background: var(--azul-50); border: 1px dashed var(--azul-300); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 6px; }
+.cobranca .linha { display: flex; justify-content: space-between; gap: 12px; }
+.etapas a.etapa { color: inherit; text-decoration: none; } .etapas a.etapa:hover { background: var(--laranja-50); }

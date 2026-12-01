@@ -1,3 +1,5 @@
+import { calcularUsoPlano, ehTipoPlano, type TipoPlano, type UsoPlano } from '@lumini/domain';
+
 import type { Banco } from '../db/banco';
 
 // SCRUM-32 (RN05 / D11): limite do Freemium = 25 propostas geradas por mês,
@@ -24,6 +26,22 @@ export function propostasAcimaDoLimite(banco: Banco, idEmpresa: string, agora = 
     idEmpresa, inicioDoMes(agora),
   );
   return new Set(doMes.slice(limite).map((l) => l.id_proposta));
+}
+
+/** Propostas da empresa que passaram para "Gerada" neste mês (RN05). */
+export function propostasGeradasNoMes(banco: Banco, idEmpresa: string, agora = new Date()): number {
+  return Number(
+    banco.um<{ n: number }>('SELECT COUNT(*) AS n FROM vw_proposta WHERE id_empresa = ? AND data_geracao >= ?', idEmpresa, inicioDoMes(agora))?.n ?? 0,
+  );
+}
+
+/** SCRUM-95: plano atual e uso do mês — mesma conta para o app e para o painel. */
+export function usoDoPlano(banco: Banco, idEmpresa: string, agora = new Date()): { tipo: TipoPlano; status: string; inicioEm: string | null } & UsoPlano {
+  const a = banco.um<{ tipo_plano: string; status: string; inicio_em: string }>(
+    'SELECT tipo_plano, status, inicio_em FROM assinatura WHERE id_empresa = ?', idEmpresa,
+  );
+  const uso = calcularUsoPlano({ usadas: propostasGeradasNoMes(banco, idEmpresa, agora), limite: limiteDaEmpresa(banco, idEmpresa), agora });
+  return { tipo: ehTipoPlano(a?.tipo_plano) ? a.tipo_plano : 'Freemium', status: a?.status ?? 'Ativa', inicioEm: a?.inicio_em ?? null, ...uso };
 }
 
 export const AVISO_LIMITE = (limite: number) =>

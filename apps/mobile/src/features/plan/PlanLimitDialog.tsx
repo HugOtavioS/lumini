@@ -25,10 +25,10 @@ export function PlanLimitDialog({ visible, limit, onClose, onRequestUpgrade, onS
           Limite Atingido
         </AppText>
         <AppText variant="bodySmall" color={colors.textSecondary} align="center">
-          Você atingiu o limite de {limit} propostas do Plano Free este mês.
+          A empresa atingiu o limite de {limit} propostas do plano neste mês. Peça ao gestor um upgrade — só ele contrata planos, pelo painel web.
         </AppText>
         <View style={styles.actions}>
-          <Button label="Solicitar Upgrade para Pro — R$ 49/mês" size="md" onPress={onRequestUpgrade} />
+          <Button label="Solicitar upgrade ao gestor" size="md" onPress={onRequestUpgrade} />
           <Button label="Continuar sem geração (salvar localmente)" size="md" variant="neutral" onPress={onSaveLocally} />
         </View>
       </View>

@@ -23,6 +23,31 @@ npx tsc --noEmit -p apps/mobile     # typecheck
   - o que o gestor muda no painel (status) volta ao app no pull.
 - Depois de mudar a URL, rode `npx expo start --clear`: sem o `--clear` o Metro reaproveita o cache e o app continua no modo de demonstração.
 - No Windows, `scripts/rodar-tudo.cmd` (na raiz) sobe API, painel e app já com a URL certa (IP do PC, para o celular achar a API).
+- **HTTPS (SCRUM-100 / RNF06):** o build de produção só aceita `https://`. Em desenvolvimento (`__DEV__`) aceita também `http://` em localhost, no emulador (`10.0.2.2`) e no IP da rede local. Uma URL recusada deixa o app em modo de demonstração e gera um aviso no console (`src/data/config.ts`).
+
+## Realidade Aumentada (RF04)
+
+A medição do telhado usa o **ViroReact** (`@reactvision/react-viro` 3.1.1, a última versão compatível com Expo 57 / RN 0.86) sobre ARCore (Android) e ARKit (iOS). Tudo fica isolado em `src/viro/`:
+
+| Arquivo | Papel |
+|---|---|
+| `medicaoRA.ts` | Núcleo puro e testado. Escolhe a mira do hit test, valida os vértices e mede a seção com `medirPoligono` do `@lumini/domain` (a mesma geometria da calibração SCRUM-79): área real no plano inclinado, inclinação e orientação. Também estima o rumo da cena pela bússola do Android |
+| `RoofARView.native.tsx` | Cena ViroReact: hit test contínuo no centro da câmera, vértices, contorno, medida de cada lado e mira (verde = plano detectado, amarela = estimativa) |
+| `viroNativo.native.ts` | Carrega o ViroReact sob demanda, verifica ARCore/ARKit (`isARSupportedOnDevice`) e pede a permissão de câmera |
+| `bussola.ts` | Orientação: no iOS a cena usa `worldAlignment="GravityAndHeading"` (o −Z é o Norte). No Android, `expo-location` + o vetor `up` da câmera |
+| `capabilities.ts` | `useARAvailability()`: `nativo`, `simulado` (web/Expo Go), `indisponivel` (Modo Leve ou aparelho sem RA → medição manual, RN09) ou `verificando` |
+| `*.ts` / `RoofARView.tsx` | Versões para web e testes, sem código nativo. O bundle web não inclui o ViroReact |
+
+**Para rodar a RA de verdade** é preciso um *development build*, porque o ViroReact não roda no Expo Go:
+
+```bash
+cd apps/mobile
+npx expo run:android          # aparelho com ARCore, via USB
+npx expo run:ios              # iPhone com ARKit (macOS)
+# ou na nuvem: npx eas-cli@latest build --profile development
+```
+
+No Expo Go e no navegador, a tela de medição usa a **cena simulada**. Ela gera vértices 3D equivalentes, que passam pelo mesmo cálculo. O fluxo segue a RF04: permissão negada → oferta do Modo Leve (1a); aparelho sem ARCore/ARKit → medição manual automática (1b); rastreamento perdido → alerta e, depois de 3 perdas, oferta do Modo Leve (3a); desfazer e refazer vértices (3.1); várias águas do telhado (3.2); o técnico confirma ou corrige a orientação.
 
 ## Estrutura
 

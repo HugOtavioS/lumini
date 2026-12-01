@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Loader2 } from 'lucide-react';
 
-import { API_URL } from '../api';
+import { API_URL, ERRO_URL_API } from '../api';
 import { useSessao } from '../sessao';
 
 export function Login() {
@@ -54,7 +54,7 @@ export function Login() {
             <label htmlFor="senha">Senha</label>
             <input id="senha" className="entrada" type="password" autoComplete="current-password" value={senha} onChange={(e) => setSenha(e.target.value)} />
           </div>
-          {erro && <div className="aviso erro">{erro}</div>}
+          {(erro ?? ERRO_URL_API) && <div className="aviso erro">{erro ?? ERRO_URL_API}</div>}
           <button className="botao primario" type="submit" disabled={enviando}>
             {enviando && <Loader2 size={18} className="girar" />} Entrar
           </button>

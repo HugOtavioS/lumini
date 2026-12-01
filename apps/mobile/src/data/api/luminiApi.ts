@@ -87,6 +87,17 @@ interface EquipamentoApi {
   comprimentoMm?: number | null; larguraMm?: number | null; precoVenda: number;
 }
 
+/** SCRUM-95 — GET /sync/plano: uso do limite mensal da empresa inteira. */
+export interface PlanoApi {
+  tipo: 'Freemium' | 'Mensal' | 'Anual';
+  usadas: number;
+  limite: number | null;
+  restantes: number | null;
+  reiniciaEm: string;
+  solicitacaoPendente: boolean;
+}
+export const baixarPlano = (token: string) => chamar<PlanoApi>('/sync/plano', { token });
+
 /** Parâmetros comerciais da empresa (SCRUM-433). */
 export const baixarParametros = (token: string) => chamar<Record<string, number>>('/sync/parametros', { token });
 

@@ -4,6 +4,7 @@ import type { Equipamento } from '@lumini/domain';
 import { AuthGuard, Papeis, Usuario } from '../auth/auth.guard';
 import type { UsuarioAutenticado } from '../auth/auth.service';
 import { AdminService } from './admin.service';
+import { lerFiltroPropostas } from './filtroPropostas';
 
 /** Rotas do painel web — só para o papel Gestor (RNF06). */
 @Controller('admin')
@@ -17,9 +18,16 @@ export class AdminController {
     return this.admin.resumo(u);
   }
 
+  /** SCRUM-92 (RF22) — ?status=A,B &tecnico= &de=AAAA-MM-DD &ate= &busca= &ordenar= &direcao=asc|desc */
   @Get('propostas')
-  propostas(@Usuario() u: UsuarioAutenticado, @Query('status') status?: string, @Query('tecnico') tecnico?: string, @Query('busca') busca?: string) {
-    return this.admin.listarPropostas(u, { status, tecnico, busca });
+  propostas(@Usuario() u: UsuarioAutenticado, @Query() query: Record<string, unknown>) {
+    return this.admin.listarPropostas(u, lerFiltroPropostas(query));
+  }
+
+  /** SCRUM-93 (RF21) — métricas do funil no período/técnico (?de= &ate= &tecnico=). */
+  @Get('metricas')
+  metricas(@Usuario() u: UsuarioAutenticado, @Query() query: Record<string, unknown>) {
+    return this.admin.metricas(u, lerFiltroPropostas(query));
   }
 
   @Get('propostas/:id')
@@ -88,6 +96,18 @@ export class AdminController {
   @Get('plano')
   plano(@Usuario() u: UsuarioAutenticado) {
     return this.admin.plano(u);
+  }
+
+  /** SCRUM-94 — contratar upgrade (cobrança simulada): { "plano": "Mensal" | "Anual" }. */
+  @Post('plano/upgrade')
+  contratarPlano(@Usuario() u: UsuarioAutenticado, @Body() corpo: { plano?: unknown }) {
+    return this.admin.contratarPlano(u, corpo ?? {});
+  }
+
+  /** SCRUM-94 — resolver o pedido de um técnico: { "status": "Atendida" | "Recusada" }. */
+  @Post('plano/solicitacoes/:id')
+  resolverSolicitacao(@Usuario() u: UsuarioAutenticado, @Param('id') id: string, @Body() corpo: { status?: unknown }) {
+    return this.admin.resolverSolicitacao(u, id, corpo?.status);
   }
 
   @Get('sincronizacoes')

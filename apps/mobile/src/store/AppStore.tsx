@@ -1,7 +1,7 @@
 import { useNetInfo } from '@react-native-community/netinfo';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { ApiError, baixarCatalogo, baixarParametros, baixarRegistros, entrar, renovar, sair, type SessaoApi } from '@/data/api/luminiApi';
+import { ApiError, baixarCatalogo, baixarParametros, baixarPlano, baixarRegistros, entrar, renovar, sair, type PlanoApi, type SessaoApi } from '@/data/api/luminiApi';
 import { config } from '@/data/config';
 import { replaceCatalog } from '@/data/mock/catalog';
 import { propostasDoServidor } from '@/data/sync/doServidor';
@@ -43,8 +43,13 @@ interface AppState {
   technician: Technician | null;
   isOnline: boolean;
   proposals: Proposal[];
+  /** Propostas da empresa que já passaram para "Gerada" no mês (SCRUM-95: todos os técnicos). */
   planUsed: number;
-  planLimit: number;
+  /** Limite mensal do plano da empresa; `null` = ilimitado. */
+  planLimit: number | null;
+  planType: PlanoApi['tipo'];
+  /** Quando o contador zera (ISO); `null` no modo de demonstração. */
+  planResetAt: string | null;
   upgradeRequest: UpgradeRequest | null;
   lastSyncAt: string;
   isSyncing: boolean;
@@ -128,7 +133,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [planUsed, setPlanUsed] = useState(() =>
     config.hasApi ? 0 : seedCompanyProposalsThisMonth + seedProposals.filter((p) => p.generatedAt && isThisMonth(p.generatedAt)).length,
   );
+  const [planLimit, setPlanLimit] = useState<number | null>(FREE_PLAN_MONTHLY_LIMIT);
+  const [planType, setPlanType] = useState<PlanoApi['tipo']>('Freemium');
+  const [planResetAt, setPlanResetAt] = useState<string | null>(null);
   const [upgradeRequest, setUpgradeRequest] = useState<UpgradeRequest | null>(null);
+  const upgradeRequestRef = useRef(upgradeRequest);
+  upgradeRequestRef.current = upgradeRequest;
   const [lastSyncAt, setLastSyncAt] = useState(() => new Date(Date.now() - 15 * 60 * 1000).toISOString());
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncSummary, setSyncSummary] = useState<SyncSummary>(EMPTY_SUMMARY);
@@ -164,6 +174,33 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     const service = syncServiceRef.current;
     if (service) setSyncSummary(await service.summary());
   }, []);
+
+  /**
+   * SCRUM-95: uso do plano da empresa (todos os técnicos) vindo da API, mais as
+   * propostas geradas neste aparelho que ainda não subiram — assim o contador
+   * não "volta" enquanto o técnico está offline.
+   */
+  const refreshPlan = useCallback(async () => {
+    const token = sessionRef.current?.tokenAcesso;
+    if (!config.hasApi || !token) return;
+    try {
+      const plano = await baixarPlano(token);
+      const naoEnviadas = proposalsRef.current.filter((p) => p.generatedAt && isThisMonth(p.generatedAt) && p.syncStatus !== 'sincronizado').length;
+      setPlanUsed(plano.usadas + naoEnviadas);
+      setPlanLimit(plano.limite);
+      setPlanType(plano.tipo);
+      setPlanResetAt(plano.reiniciaEm);
+      // O gestor resolveu o pedido (SCRUM-94): com plano pago foi atendido.
+      const pedido = upgradeRequestRef.current;
+      if (pedido?.status === 'pendente' && pedido.syncStatus === 'sincronizado' && !plano.solicitacaoPendente) {
+        const atendida = plano.tipo !== 'Freemium';
+        setUpgradeRequest({ ...pedido, status: atendida ? 'atendida' : 'recusada' });
+        addNotification('sistema', atendida ? 'Upgrade aprovado' : 'Pedido de upgrade recusado', atendida ? `A empresa agora está no plano ${plano.tipo}.` : 'O gestor recusou o pedido de upgrade deste mês.');
+      }
+    } catch {
+      // Sem rede: mantém o último valor conhecido.
+    }
+  }, [addNotification]);
 
   // Eventos da fila → status das propostas (RF16 / SCRUM-84).
   const handleSyncUpdate = useCallback(
@@ -204,6 +241,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       }
       if (update.kind === 'synced') {
         setLastSyncAt(now);
+        if (update.isProposal && !update.stillPending) void refreshPlan();
         if (update.conflict && preferencesRef.current.notifySyncFailures) {
           addNotification('sincronizacao', 'Conflito resolvido', `A versão deste aparelho prevaleceu na proposta de ${name}.`, proposalId ?? undefined);
         }
@@ -216,7 +254,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       }
       void refreshSummary();
     },
-    [addNotification, refreshSummary],
+    [addNotification, refreshSummary, refreshPlan],
   );
 
   // Cria o serviço de sincronização quando o técnico entra.
@@ -299,7 +337,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     syncServiceRef.current?.setOnline(isOnline);
     updaterRef.current?.onConnectivityChange(isOnline);
-  }, [isOnline]);
+    if (isOnline) void refreshPlan();
+  }, [isOnline, refreshPlan]);
 
   // Renova o token de acesso antes de expirar (a API dá 1 h).
   useEffect(() => {
@@ -334,10 +373,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       if (parametros) applyCompanyParameters(parametros);
       if (registros) {
         const doServidor = propostasDoServidor(registros);
+        proposalsRef.current = doServidor;
         setProposals(doServidor);
-        setPlanUsed(doServidor.filter((p) => p.generatedAt && isThisMonth(p.generatedAt)).length);
         setLastSyncAt(new Date().toISOString());
       }
+      // SCRUM-95: o contador é da empresa, não só deste técnico.
+      await refreshPlan();
       const u = sessao.usuario;
       setTechnician({ id: u.id, name: u.nome, email: u.email, role: 'tecnico', companyId: u.idEmpresa, companyName: u.nomeEmpresa, phone: u.telefone ?? '', photoUri: null });
       return;
@@ -348,7 +389,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       throw new Error('E-mail ou senha incorretos.');
     }
     setTechnician({ ...mockTechnician, email: email.trim().toLowerCase() });
-  }, []);
+  }, [refreshPlan]);
 
   const updateProfile = useCallback((patch: Pick<Technician, 'phone' | 'photoUri'>) => {
     const digits = patch.phone.replace(/\D/g, '');
@@ -387,12 +428,13 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     try {
       const outcome = await service.syncNow();
       if (outcome === 'sincronizado') setLastSyncAt(new Date().toISOString());
+      void refreshPlan();
       return outcome;
     } finally {
       setIsSyncing(false);
       await refreshSummary();
     }
-  }, [refreshSummary]);
+  }, [refreshSummary, refreshPlan]);
 
   const checkContingencyNow = useCallback(async (): Promise<ContingencyCheckResult> => {
     const updater = updaterRef.current;
@@ -414,7 +456,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       isOnline,
       proposals,
       planUsed,
-      planLimit: FREE_PLAN_MONTHLY_LIMIT,
+      planLimit,
+      planType,
+      planResetAt,
       upgradeRequest,
       lastSyncAt,
       isSyncing,
@@ -451,7 +495,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       checkContingencyNow,
     }),
     [
-      hasSeenOnboarding, technician, isOnline, proposals, planUsed, upgradeRequest, lastSyncAt, isSyncing, syncMode,
+      hasSeenOnboarding, technician, isOnline, proposals, planUsed, planLimit, planType, planResetAt, upgradeRequest, lastSyncAt, isSyncing, syncMode,
       syncSummary, notifications, unreadNotifications, preferences, contingency, setPreference, login, updateProfile,
       saveProposal, requestUpgrade, syncNow, checkContingencyNow,
     ],
