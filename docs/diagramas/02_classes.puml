@@ -1,0 +1,174 @@
+@startuml
+!include estilo.iuml
+title Diagrama de Classes — Lumini (domínio e serviços implementados)
+skinparam linetype ortho
+hide empty members
+
+package "Domínio (app mobile — entities.ts)" {
+  class Client {
+    name : string
+    whatsapp : string
+    email : string
+  }
+  class Installation {
+    cep, address, city, state : string
+    consumerUnit : string
+    monthlyConsumptionKwh : number
+    tariffPerKwh : number
+    connectionType : ConnectionType
+    roofType : RoofType
+    latitude, longitude : number
+  }
+  class RoofMeasurement {
+    source : RA | Manual
+    sections : RoofSection[]
+    measuredAt : string
+  }
+  class RoofSection {
+    id : string
+    areaM2 : number
+    inclinationDeg : number
+    orientation : Orientation
+  }
+  class Proposal {
+    id : string
+    number : string
+    version : number
+    status : ProposalStatus
+    syncStatus : SyncStatus
+    shadingPct : number
+    systemKwp : number
+    sizing : SizingResult
+    pricing : PricingBreakdown
+    viability : ViabilityResult
+    paymentCondition : PaymentCondition
+    validityDays : number
+    generatedAt : string
+  }
+  class ProposalItem {
+    equipmentId : string
+    quantity : number
+    catalogPrice : number
+    discountPct : number
+    markupPct : number
+  }
+  class Equipment {
+    id : string
+    category : EquipmentCategory
+    name, manufacturer : string
+    powerW : number
+    price : number
+    warrantyYears : number
+  }
+  class Technician {
+    id, name, email : string
+    role : tecnico
+    companyId, companyName : string
+    phone : string
+  }
+  class UpgradeRequest {
+    id : string
+    createdAt : string
+    status : pendente | atendida | recusada
+  }
+}
+
+package "Serviços do app" {
+  interface SyncService {
+    +enqueueProposal(p : Proposal) : boolean
+    +enqueueUpgrade(r : UpgradeRequest)
+    +syncNow() : SyncOutcome
+    +setOnline(online : boolean)
+    +summary() : SyncSummary
+  }
+  class QueueSyncService
+  class DirectSyncService
+  class SimulatedSyncService
+  class FilaSincronizacao {
+    +{static} abrir(opções) : FilaSincronizacao
+    +enfileirar(entrada) : ItemFila
+    +processar() : ResultadoRodada
+    +retentarAgora()
+    +resumo() : ResumoFila
+  }
+  class ContingencyUpdater {
+    +isDue() : boolean
+    +checkNow() : ContingencyCheckResult
+    +onConnectivityChange(online : boolean)
+  }
+}
+
+package "API NestJS" {
+  class AuthService {
+    +login(email, senha) : RespostaLogin
+    +renovar(refreshToken) : RespostaLogin
+    +sair(refreshToken)
+  }
+  class SyncController {
+    +push(requisição) : RespostaPush
+    +pull(desde) : RegistrosNovos
+    +parametros()
+    +plano()
+  }
+  class AdminService {
+    +resumo(u)
+    +metricas(u, filtro)
+    +listarPropostas(u, filtro)
+    +detalheProposta(u, id, versão)
+    +editarProposta(u, id, corpo)
+    +mudarStatus(u, id, novo)
+    +salvarEquipamento(u, entrada)
+    +criarUsuario(u, dados)
+    +salvarParametros(u, corpo)
+  }
+  class ServidorSincronizacao {
+    +push(sessão, requisição) : RespostaPush
+  }
+  interface ArmazenamentoServidor {
+    +obter(chave) : Guardado
+    +gravar(chave, registro) : number
+    +listarDesde(idEmpresa, desde)
+    +registrarAuditoria(linhas)
+    +adicionarAviso(aviso)
+  }
+  class ArmazenamentoSqlite
+  abstract class BancoBase {
+    +executar(sql, params) : number
+    +todos(sql, params) : T[]
+    +um(sql, params) : T
+    +transacao(tarefa) : T
+  }
+  class BancoSqlite
+  class BancoPostgres
+  class Limitador {
+    +contarGeral(chave)
+    +loginBloqueado(chave) : number
+    +registrarLogin(chave, ok)
+  }
+}
+
+Proposal "1" *-- "1" Client : cliente
+Proposal "1" *-- "1" Installation : instalação
+Proposal "1" *-- "1" RoofMeasurement : medição
+RoofMeasurement "1" *-- "1..*" RoofSection
+Proposal "1" *-- "1..*" ProposalItem
+ProposalItem "*" --> "1" Equipment
+Technician "1" -- "0..*" Proposal : elabora
+Technician "1" -- "0..*" UpgradeRequest : solicita
+
+SyncService <|.. QueueSyncService
+SyncService <|.. DirectSyncService
+SyncService <|.. SimulatedSyncService
+QueueSyncService --> FilaSincronizacao : usa
+QueueSyncService ..> Proposal : envia
+
+SyncController --> ServidorSincronizacao
+ServidorSincronizacao --> ArmazenamentoServidor
+ArmazenamentoServidor <|.. ArmazenamentoSqlite
+ArmazenamentoSqlite --> BancoBase
+BancoBase <|-- BancoSqlite
+BancoBase <|-- BancoPostgres
+AdminService --> BancoBase
+AuthService --> BancoBase
+FilaSincronizacao ..> SyncController : HTTPS POST /sync/push
+@enduml

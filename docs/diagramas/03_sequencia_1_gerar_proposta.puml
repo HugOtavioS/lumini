@@ -1,0 +1,81 @@
+@startuml
+!include estilo.iuml
+title Diagrama de Sequência 1 — Medir o telhado, calcular e gerar a proposta (UC02 a UC07)
+autonumber
+actor "Técnico" as T
+participant "Telas do app\n(Expo / React Native)" as UI
+participant "ViroReact\n(ARCore / ARKit)" as RA
+participant "medicaoRA" as MED
+participant "ClimateService" as CLI
+participant "@lumini/domain\n(dimensionamento,\nprecificação, viabilidade)" as DOM
+participant "Gerador de PDF\n(expo-print)" as PDF
+participant "QueueSyncService" as SS
+participant "FilaSincronizacao" as FILA
+database "SQLite\n(aparelho)" as DB
+
+T -> UI : cadastra cliente e instalação (RF02, RF03)
+activate UI
+UI -> UI : valida campos obrigatórios
+T -> UI : abre "Medição por RA" (RF04)
+UI -> RA : abre a câmera e detecta planos
+activate RA
+loop para cada vértice tocado
+  RA --> UI : ponto do hit test (mira)
+  UI -> MED : validarNovoVertice(vertices, ponto)
+  activate MED
+  MED --> UI : ok ou motivo da recusa
+  deactivate MED
+end
+UI -> MED : medirSecao(vertices, rumo)
+activate MED
+MED --> UI : área, inclinação e orientação
+deactivate MED
+deactivate RA
+alt aparelho sem ARCore/ARKit ou Modo Leve (RN09)
+  T -> UI : informa as medidas à mão (medição manual)
+end
+UI -> CLI : resolveClimate(cidade, coordenadas) (RF08, RN02)
+activate CLI
+alt online
+  CLI -> CLI : consulta NASA POWER
+else offline
+  CLI -> DB : lê hsp_contingencia
+  activate DB
+  DB --> CLI : HSP da cidade
+  deactivate DB
+end
+CLI --> UI : HSP e temperatura
+deactivate CLI
+UI -> DOM : sizeSystem(consumo, HSP, perdas, área) (RF07, RN01)
+activate DOM
+DOM --> UI : kWp, nº de módulos, geração e alertas
+deactivate DOM
+T -> UI : escolhe módulo, inversor e estrutura (RF09)
+UI -> DOM : precificarProposta(itens, serviços, margem) (RF10, RN03)
+activate DOM
+DOM --> UI : valor total
+deactivate DOM
+UI -> DOM : calcularAnaliseFinanceira(valor, geração, tarifa) (RF11, RN04)
+activate DOM
+DOM --> UI : payback, ROI, economia em 25 anos
+deactivate DOM
+T -> UI : confirma "Gerar proposta" (RF12)
+UI -> PDF : generateProposalPdf(proposta) — 3 páginas A4
+activate PDF
+PDF --> UI : arquivo PDF
+deactivate PDF
+UI -> SS : enqueueProposal(proposta)
+activate SS
+SS -> FILA : enfileirar(Proposta, Itens, Medição...)
+activate FILA
+FILA -> DB : INSERT na fila (sync_status = Pendente)
+activate DB
+DB --> FILA : ok
+deactivate DB
+FILA --> SS : item na fila
+deactivate FILA
+SS --> UI : proposta salva no aparelho
+deactivate SS
+UI --> T : mostra a proposta gerada e o botão "Compartilhar PDF"
+deactivate UI
+@enduml

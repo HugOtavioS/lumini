@@ -12,10 +12,15 @@
 - [O Problema](#o-problema)
 - [A Solução](#a-solução)
 - [Escopo do MVP](#escopo-do-mvp)
+- [Situação da Versão Final](#situação-da-versão-final)
 - [Arquitetura e Tecnologias](#arquitetura-e-tecnologias)
 - [Estrutura do Repositório](#estrutura-do-repositório)
 - [Como Executar](#como-executar)
+- [Testes](#testes)
+- [Implantação na Nuvem](#implantação-na-nuvem)
+- [Limitações Conhecidas](#limitações-conhecidas)
 - [Documentação](#documentação)
+- [Equipe](#equipe)
 - [Como Contribuir](#como-contribuir)
 
 ## O Problema
@@ -42,65 +47,126 @@ Todas as funcionalidades da demanda original fazem parte do MVP, classificadas c
 
 Detalhamento completo em [`docs/Lumini_MVP_v1.4.md`](docs/Lumini_MVP_v1.4.md).
 
+## Situação da Versão Final
+
+**Versão final do MVP — 05/12/2026 (Sprint 3).** Os 29 requisitos funcionais da ERS estão implementados e os **464 testes automatizados** passam.
+
+| Frente | O que está pronto |
+|---|---|
+| App do técnico | Login, cadastro do cliente e da instalação, medição do telhado por RA (ViroReact) ou manual, sombreamento, dimensionamento, equipamentos, precificação (RN03), viabilidade, proposta em PDF de 3 páginas, histórico offline e sincronização automática |
+| Painel do gestor | Dashboard com funil e métricas, lista com filtros e CSV, detalhe com versões, editor de proposta, mudança de status (RN11), catálogo, plano e upgrade, equipe, parâmetros comerciais e log de sincronização |
+| API | Autenticação JWT, sincronização push/pull com conflito last-write-wins, auditoria, limitação de uso, HTTPS obrigatório e documentação OpenAPI |
+| Dados | PostgreSQL no Supabase (banco central) e SQLite no aparelho (banco local) |
+
+
 ## Arquitetura e Tecnologias
 
-Arquitetura client-server com estratégia **offline-first** no cliente mobile: todo o cálculo (dimensionamento, precificação, viabilidade) acontece nos clientes (app e web); a API é responsável apenas por autenticação, autorização e sincronização/persistência dos dados.
+Arquitetura client-server com estratégia **offline-first** no app: todo o cálculo (dimensionamento, precificação, viabilidade) acontece nos clientes (app e painel), com o mesmo pacote `@lumini/domain`; a API cuida de autenticação, autorização, sincronização e persistência.
+
+```
+app (SQLite no celular) ─┐
+                         ├─► API NestJS na EC2 (nginx) ─► PostgreSQL no Supabase
+painel web ──────────────┘
+```
 
 | Camada | Tecnologia |
 |---|---|
-| Linguagem | TypeScript em todas as frentes (mobile, web e API) |
-| App mobile | React Native com Expo Prebuild |
-| Realidade Aumentada | ViroReact (ARKit no iOS / ARCore no Android), com Modo Leve como fallback |
-| Banco local (mobile) | SQLite com criptografia SQLCipher |
-| Interface web | SPA em TypeScript (framework em definição — tarefa NOVO-101) |
-| Backend / API | Node.js com NestJS (API REST, apenas sincronização e persistência) |
-| Banco central | PostgreSQL no Supabase, multi-tenant por `id_empresa` (API na EC2) |
-| Autenticação | JWT com refresh token, papéis Técnico e Gestor Comercial |
-| Cálculo compartilhado | Pacote `packages/domain` (TypeScript), usado pelo app e pela web — a API não calcula |
-| Sincronização offline | Pacote `packages/sync` (TypeScript): fila persistente no SQLite, regra de conflito e limite de armazenamento local |
+| Linguagem | TypeScript em todas as frentes |
+| App mobile | React Native 0.86 com Expo SDK 57 e Expo Router |
+| Realidade Aumentada | ViroReact 3.1.1 (ARCore / ARKit), com Modo Leve (medição manual) como alternativa |
+| Banco local | SQLite (expo-sqlite), com migrações versionadas |
+| Painel web | React 19 + Vite 8 + React Router 7 |
+| API | Node.js 22 com NestJS 11 |
+| Banco central | PostgreSQL no Supabase, multi-tenant por `id_empresa`, RLS ligado |
+| Hospedagem | AWS EC2 (API e painel atrás do nginx) |
+| Autenticação | JWT com refresh token; papéis Técnico e Gestor Comercial |
+| Cálculo compartilhado | `packages/domain` (usado pelo app e pelo painel; a API só confere) |
+| Sincronização | `packages/sync`: fila persistente, retentativa com backoff, conflito last-write-wins e RN07/RN11 |
+| Testes e CI | Vitest e GitHub Actions a cada pull request |
 
-Detalhamento completo no [Documento de Arquitetura de Software](docs/arquitetura/Lumini_Arquitetura_v1.2.md), na [documentação das stacks mobile](docs/arquitetura/Stacks_Mobile_v1.1.md) e no [documento da sincronização offline](docs/arquitetura/Sincronizacao_Offline_v1.0.md).
+Detalhes no [Documento de Arquitetura](docs/arquitetura/Lumini_Arquitetura_v1.2.md), nas [stacks mobile](docs/arquitetura/Stacks_Mobile_v1.1.md) e na [sincronização offline](docs/arquitetura/Sincronizacao_Offline_v1.0.md). Diagramas (casos de uso, classes, DER e sequência) em [`docs/diagramas`](docs/diagramas).
 
 ## Estrutura do Repositório
 
 ```
 lumini/
 ├── apps/
-│   ├── mobile/     # App React Native (Técnico) — offline-first
-│   ├── web/        # Painel do Gestor Comercial
-│   └── api/        # Backend NestJS (sincronização e persistência)
+│   ├── mobile/     # App React Native do técnico (offline-first, RA)
+│   ├── web/        # Painel do Gestor Comercial (React + Vite)
+│   └── api/        # API NestJS (autenticação, sincronização, painel)
 ├── packages/
-│   ├── domain/     # Regras de cálculo compartilhadas (app + web)
-│   ├── sync/       # Fila de sincronização offline, conflitos e armazenamento local
-│   ├── pdf/         # Template da proposta comercial
-│   └── contracts/  # Tipos e schemas dos payloads de sincronização
-├── docs/           # ERS, arquitetura, dicionário de dados e backlog
-└── .github/        # PR template e workflow de CI
+│   ├── domain/     # Regras de cálculo compartilhadas (app + painel)
+│   └── sync/       # Fila de sincronização, conflitos e regras de status
+├── deploy/
+│   ├── ec2/        # Guia e arquivos de implantação da API e do painel
+│   └── supabase/   # Guia do banco central e carga inicial
+├── scripts/        # rodar-tudo.cmd (Windows): sobe API, painel e app
+├── docs/           # ERS, arquitetura, diagramas, API, dados, backlog e testes
+└── .github/        # Template de PR e CI
 ```
-
-> A estrutura interna de cada pasta ainda está sendo implementada — ver o `README.md` de cada uma para o estado atual.
 
 ## Como Executar
 
-Em definição junto com a escolha do framework web (NOVO-101) e da hospedagem AWS (NOVO-102). Este README será atualizado com instruções de instalação e execução (mobile, web e API) conforme cada parte for implementada.
+Pré-requisito: **Node.js 22.13 ou mais novo** (recomendado 24 LTS). No PowerShell, use `npm.cmd` se a política de scripts bloquear o `npm`.
 
-Já dá para rodar os pacotes compartilhados (`packages/domain` e `packages/sync`), com Node.js 22.13 ou mais recente (recomendado: 24 LTS):
+**Windows, um clique:** `scripts\rodar-tudo.cmd` sobe a API, o painel e o app já ligados.
+
+**Passo a passo (qualquer sistema):**
 
 ```bash
-npm ci                  # instala as dependências de todos os pacotes (npm workspaces)
-npm test                # verificação de tipos + testes automatizados
-npm run test:detalhado  # lista cada teste, agrupado por item do backlog
-npm run demo            # tasks de cálculo (packages/domain): cada uma com um exemplo na tela
-npm run demo:sync       # tasks de sincronização (packages/sync): cada cenário na tela
+npm ci              # instala tudo (npm workspaces)
+npm run api         # API em http://localhost:3000 (SQLite local + dados de demonstração)
+npm run painel      # painel em http://localhost:5173
+cd apps/mobile && npx expo start --clear   # app (Expo Go ou tecla w para o navegador)
 ```
 
-No PowerShell do Windows, use `npm.cmd` no lugar de `npm` se a política de scripts bloquear o `npm`. Sem internet, use `npm run demo:sem-internet` no lugar de `npm run demo` (a demonstração da sincronização não usa a internet).
+Para o app usar a API, crie `apps/mobile/.env.local` com `EXPO_PUBLIC_API_URL=http://IP_DO_COMPUTADOR:3000`. Sem essa variável, o app abre em modo de demonstração.
 
-Detalhes e exemplos de uso em [`packages/domain/README.md`](packages/domain/README.md) e [`packages/sync/README.md`](packages/sync/README.md).
+| Perfil | E-mail | Senha |
+|---|---|---|
+| Gestora (painel) | gestora@solarvale.com.br | lumini123 |
+| Técnico (app) | carlos@lumini.com | lumini123 |
+
+**RA de verdade:** o ViroReact não roda no Expo Go. Gere um development build com `cd apps/mobile && npx expo run:android` (aparelho com ARCore via USB) ou pelo EAS. Detalhes em [`apps/mobile/README.md`](apps/mobile/README.md).
+
+## Testes
+
+```bash
+npm test                          # verificação de tipos + 464 testes automatizados
+npm run test:detalhado            # cada teste, agrupado por item do backlog
+npm run carga -w @lumini/api      # teste de carga da sincronização (30 técnicos)
+npm run demo                      # demonstração dos cálculos no terminal
+npm run demo:sync                 # demonstração da sincronização no terminal
+```
+
+## Implantação na Nuvem
+
+1. **Banco:** projeto no Supabase, conexão pelo *Session pooler* e certificado TLS — [`deploy/supabase/README.md`](deploy/supabase/README.md).
+2. **API e painel:** EC2 com Node 22, systemd e nginx — [`deploy/ec2/README.md`](deploy/ec2/README.md).
+3. **HTTPS:** domínio + Certbot e `EXIGIR_HTTPS=sim`; sem domínio, `EXIGIR_HTTPS=nao` e app em development build.
+
+A documentação da API (OpenAPI 3 + Swagger, funciona sem internet) está em [`docs/api`](docs/api).
+
+## Limitações Conhecidas
+
+- Banco local do aparelho ainda sem criptografia SQLCipher (RNF05).
+- A API processa uma requisição por vez: zero erros com 30 técnicos, mas a latência sobe em estresse contínuo (RNF08).
+- RA exige development build e superfície com textura; iPhone sem teste em aparelho.
+- Cobrança do upgrade de plano é simulada.
+
+Lista completa e propostas de evolução no Registro de Limitações (entrega da Sprint 3).
 
 ## Documentação
 
-Toda a documentação do projeto está em [`docs/`](docs/): Especificação de Requisitos de Software (ERS) e seu adendo, Documento de Arquitetura de Software (DAS), Dicionário de Dados, backlog e o registro de decisões de escopo e arquitetura. Veja o [índice em `docs/README.md`](docs/README.md).
+Índice em [`docs/README.md`](docs/README.md): ERS e adendo, arquitetura, dicionário de dados, diagramas, documentação da API, [backlog final](docs/backlog/Backlog_Final.md), integração ERP/CRM e registro de decisões.
+
+## Equipe
+
+| Integrante | Papel |
+|---|---|
+| Hugo Otávio dos Santos de Paula | Produto, app mobile, painel, API e integração |
+| Pedro Gabriel Moreira dos Santos | Cálculo (`packages/domain`) e sincronização (`packages/sync`) |
+| Misael Bonifácio Morgado | Back-end, funcionalidades de gestão, HTTPS e RA |
 
 ## Como Contribuir
 

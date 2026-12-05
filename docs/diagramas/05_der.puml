@@ -1,0 +1,178 @@
+@startuml
+!include estilo.iuml
+title DER — Banco central implementado (PostgreSQL no Supabase), notação pé-de-galinha
+hide circle
+hide empty members
+skinparam linetype ortho
+left to right direction
+
+entity "empresa" as empresa {
+  * **id_empresa** : TEXT <<PK>>
+  --
+  * razao_social : TEXT
+  * nome_fantasia : TEXT
+  cnpj : TEXT <<UK>>
+  * criado_em : TIMESTAMPTZ
+}
+entity "usuario" as usuario {
+  * **id_usuario** : TEXT <<PK>>
+  --
+  * id_empresa : TEXT <<FK>>
+  * nome : TEXT
+  * email : TEXT <<UK lower()>>
+  * senha_hash : TEXT
+  * papel : Tecnico | Gestor
+  telefone : TEXT
+  * ativo : BOOLEAN
+  ultimo_acesso_em : TIMESTAMPTZ
+}
+entity "assinatura" as assinatura {
+  * **id_assinatura** : TEXT <<PK>>
+  --
+  * id_empresa : TEXT <<FK, UK>>
+  * tipo_plano : Freemium | Mensal | Anual
+  limite_propostas_mes : INTEGER
+  * status : Ativa | Suspensa | Cancelada
+  * inicio_em : TIMESTAMPTZ
+}
+entity "historico_assinatura" as hist {
+  * **id_historico** : TEXT <<PK>>
+  --
+  * id_empresa : TEXT <<FK>>
+  * id_usuario : TEXT <<FK>>
+  * plano_anterior / plano_novo : TEXT
+  limite_anterior / limite_novo : INTEGER
+  * valor : NUMERIC(12,2)
+  * referencia_cobranca : TEXT
+  * criado_em : TIMESTAMPTZ
+}
+entity "sessao_refresh" as sessao {
+  * **id_sessao** : TEXT <<PK>>
+  --
+  * id_usuario : TEXT <<FK>>
+  * token_hash : TEXT <<UK>>
+  * expira_em : TIMESTAMPTZ
+  * revogada : BOOLEAN
+}
+entity "parametro_comercial" as param {
+  * **id_empresa** : TEXT <<PK, FK>>
+  --
+  * limite_ajuste_preco_perc : NUMERIC(6,2)
+  * margem_padrao_perc : NUMERIC(6,2)
+  * materiais_eletricos_por_kwp : NUMERIC(12,2)
+  * mao_de_obra_por_kwp : NUMERIC(12,2)
+  * art_homologacao_padrao : NUMERIC(12,2)
+  * frete_padrao : NUMERIC(12,2)
+  * validade_padrao_dias : INTEGER
+}
+entity "equipamento" as equip {
+  * **id_equipamento** : TEXT <<PK>>
+  --
+  * id_empresa : TEXT <<FK>>
+  * categoria : TEXT
+  * fabricante / modelo : TEXT
+  * fornecedor : TEXT
+  potencia_w : NUMERIC(10,2)
+  * preco_custo : NUMERIC(12,2)
+  * margem_percentual : NUMERIC(6,2)
+  * preco_venda : NUMERIC(12,2)
+  * status : Ativo | Oculto
+  * dados : JSONB (especificações)
+}
+entity "registro_sync" as reg {
+  * **entidade** : TEXT <<PK>>
+  * **id_registro** : TEXT <<PK>>
+  --
+  * id_empresa : TEXT <<FK>>
+  * dados : JSONB
+  * updated_at : TIMESTAMPTZ
+  * updated_by : TEXT
+  id_dispositivo : TEXT
+  * seq : BIGINT <<UK>>
+}
+entity "proposta_versao" as pv {
+  * **id_proposta** : TEXT <<PK>>
+  * **numero_versao** : INTEGER <<PK>>
+  --
+  * id_empresa : TEXT <<FK>>
+  * dados : JSONB
+  * updated_at : TIMESTAMPTZ
+}
+entity "status_versao" as sv {
+  * **entidade, id_registro, updated_at** <<PK>>
+  --
+  * status : TEXT
+}
+entity "log_auditoria" as audit {
+  * **id_log** : TEXT <<PK>>
+  --
+  * id_empresa : TEXT
+  * entidade / id_registro : TEXT
+  * campo : TEXT
+  valor_anterior / valor_novo : TEXT
+  * id_usuario : TEXT
+  * origem : Mobile | Web | API
+  * data_hora : TIMESTAMPTZ
+}
+entity "log_sincronizacao" as lsync {
+  * **id_log_sync** : TEXT <<PK>>
+  --
+  * id_usuario : TEXT
+  * id_dispositivo : TEXT
+  * tipo : Pull | Push
+  * status : Sucesso | Falha
+  * qtd_registros : INTEGER
+}
+entity "aviso_pendente" as aviso {
+  * **id_aviso** : TEXT <<PK>>
+  --
+  * id_usuario : TEXT
+  * conteudo : JSONB
+}
+entity "ultimo_envio" as ue {
+  * **chave_envio** : TEXT <<PK>>
+  --
+  * impressao : TEXT
+}
+entity "contingencia_versao" as cont {
+  * **versao** : TEXT <<PK>>
+  --
+  * dados : JSONB (HSP por cidade)
+}
+
+package "Views relacionais (leem registro_sync)" {
+  entity "vw_cliente" as vc <<view>> {
+    id_cliente, id_empresa, nome_razao_social, contatos
+  }
+  entity "vw_instalacao" as vi <<view>> {
+    id_instalacao, id_cliente, endereço, tarifa, consumo
+  }
+  entity "vw_proposta" as vp <<view>> {
+    id_proposta, id_instalacao, status, versão, kWp, valor_total, payback
+  }
+  entity "vw_item_proposta" as vip <<view>> {
+    id_item, id_proposta, id_equipamento, quantidade, subtotal
+  }
+}
+
+empresa ||--o{ usuario : emprega
+empresa ||--|| assinatura : contrata
+empresa ||--o{ hist : registra
+usuario ||--o{ hist : altera
+usuario ||--o{ sessao : abre
+empresa ||--|| param : configura
+empresa ||--o{ equip : cataloga
+empresa ||--o{ reg : sincroniza
+reg ||--o{ pv : "guarda versões anteriores\n(entidade = Proposta)"
+reg ||--o{ sv : "status por versão"
+empresa ||--o{ pv : possui
+usuario ||--o{ lsync : executa
+usuario ||--o{ aviso : recebe
+reg ||..o{ audit : "alterações auditadas"
+vc ||..o{ vi : possui
+vi ||..o{ vp : origina
+vp ||..|{ vip : contém
+equip ||..o{ vip : compõe
+reg ..> vc
+reg ..> vp
+@enduml

@@ -1,0 +1,82 @@
+@startuml
+!include estilo.iuml
+title Diagrama de Sequência 2 — Sincronização offline → nuvem com validação do plano (UC09, RN07, RN11)
+autonumber
+participant "QueueSyncService\n(app)" as SS
+participant "FilaSincronizacao" as FILA
+database "SQLite\n(aparelho)" as DB
+participant "API NestJS (EC2)\nAuthGuard + Limitador" as API
+participant "SyncController" as SC
+participant "ServidorSincronizacao\n(@lumini/sync)" as SRV
+participant "ArmazenamentoSqlite\n(BancoPostgres)" as ARM
+database "PostgreSQL\n(Supabase)" as PG
+
+[-> SS : conexão voltou / sincronização forçada
+activate SS
+SS -> FILA : processar()
+activate FILA
+FILA -> DB : lê itens pendentes (lote)
+activate DB
+DB --> FILA : itens com baseUpdatedAt
+deactivate DB
+FILA -> API : POST /sync/push (JWT, HTTPS)
+activate API
+API -> API : valida token, HTTPS e limite de requisições
+alt token inválido ou expirado
+  API --> FILA : 401
+  FILA --> SS : pede novo login (fila mantida)
+else limite excedido
+  API --> FILA : 429 + Retry-After
+  FILA -> FILA : agenda nova tentativa (backoff)
+else requisição aceita
+  API -> SC : push(sessão, lote)
+  activate SC
+  SC -> SRV : push(sessão, requisição)
+  activate SRV
+  loop para cada registro do lote
+    SRV -> ARM : obter(chave)
+    activate ARM
+    ARM -> PG : SELECT registro_sync
+    activate PG
+    PG --> ARM : versão do servidor
+    deactivate PG
+    ARM --> SRV : versão atual
+    deactivate ARM
+    SRV -> SRV : RN11 (status permite edição?)\ne resolve conflito (last-write-wins)
+    alt aceito
+      SRV -> ARM : gravar(chave, registro) e registrarAuditoria()
+      activate ARM
+      ARM -> PG : INSERT/UPDATE registro_sync,\nproposta_versao e log_auditoria
+      activate PG
+      PG --> ARM : seq
+      deactivate PG
+      ARM --> SRV : ok
+      deactivate ARM
+    else rejeitado (RN11) ou sobrescrito
+      SRV -> ARM : adicionarAviso(usuário)
+      activate ARM
+      ARM -> PG : INSERT aviso_pendente
+      deactivate ARM
+    end
+  end
+  SRV --> SC : resultados por registro
+  deactivate SRV
+  SC -> ARM : propostas do mês x limite do plano (RN02)
+  activate ARM
+  ARM -> PG : SELECT vw_proposta + assinatura
+  ARM --> SC : acima do limite?
+  deactivate ARM
+  SC --> API : resposta do push (+ aviso de limite)
+  deactivate SC
+  API --> FILA : 200 com aceitos, rejeitados e avisos
+end
+deactivate API
+FILA -> DB : marca Sincronizado / Erro e remove da fila
+activate DB
+DB --> FILA : ok
+deactivate DB
+FILA --> SS : resumo da rodada
+deactivate FILA
+SS -->[ : atualiza o selo de sincronização na tela
+deactivate SS
+@enduml
