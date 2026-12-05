@@ -37,6 +37,7 @@ interface SizingInput {
   monthlyConsumptionKwh: number;
   hsp: number;
   hspSource: SizingResult['hspSource'];
+  hspDescription?: string;
   shadingPct: number;
   measurement: RoofMeasurement;
 }
@@ -72,6 +73,7 @@ export function sizeSystem(input: SizingInput): SizingResult {
   return {
     hsp: input.hsp,
     hspSource: input.hspSource,
+    hspDescription: input.hspDescription,
     losses,
     requiredKwp: kwp,
     referenceModuleW,

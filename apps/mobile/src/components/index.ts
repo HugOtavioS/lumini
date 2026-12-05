@@ -6,6 +6,7 @@ export { Callout, SyncNotice, type CalloutTone } from './Callout';
 export { Card } from './Card';
 export { Chip, ChipGroup } from './Chip';
 export { Dialog } from './Dialog';
+export { FieldLabel } from './FieldLabel';
 export { FooterActions } from './FooterActions';
 export { Header } from './Header';
 export { Divider, IconBox, KeyValueRow, LuminiLogo, Overline, ProgressBar, SectionTitle } from './misc';

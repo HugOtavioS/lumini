@@ -5,9 +5,12 @@ import { FlatList, Pressable, StyleSheet, View, type StyleProp, type ViewStyle }
 import { colors, navy, orange, radius, semantic } from '@/theme';
 import { AppText } from './AppText';
 import { BottomSheet } from './BottomSheet';
+import { FieldLabel } from './FieldLabel';
 
 interface SelectFieldProps<T extends string> {
   label?: string;
+  /** Ajuda contextual do campo (SCRUM-115). */
+  help?: string;
   placeholder?: string;
   value: T | null;
   options: { value: T; label: string }[];
@@ -19,6 +22,7 @@ interface SelectFieldProps<T extends string> {
 
 export function SelectField<T extends string>({
   label,
+  help,
   placeholder = 'Selecione',
   value,
   options,
@@ -32,11 +36,7 @@ export function SelectField<T extends string>({
 
   return (
     <View style={[styles.container, containerStyle]}>
-      {label && (
-        <AppText variant="bodySmall" weight="medium" color={navy[700]}>
-          {label}
-        </AppText>
-      )}
+      {label && <FieldLabel label={label} help={help} />}
       <Pressable
         onPress={() => setOpen(true)}
         accessibilityRole="button"

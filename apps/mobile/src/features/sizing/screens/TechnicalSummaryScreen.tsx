@@ -2,26 +2,31 @@ import { router } from 'expo-router';
 import { Zap } from 'lucide-react-native';
 import { StyleSheet, View } from 'react-native';
 
-import { AppText, Button, Callout, Card, Divider, IconBox, KeyValueRow, Overline, Screen, Header } from '@/components';
+import { AppText, Button, Callout, Card, Divider, IconBox, KeyValueRow, Overline, Screen, Header, FieldLabel } from '@/components';
 import { MissingDraft } from '@/features/proposal/components/MissingDraft';
+import { fieldHelp } from '@/domain/help';
 import { useDraft } from '@/store/DraftStore';
 import { colors, navy, orange } from '@/theme';
 import { formatNumber } from '@/utils/format';
 
 // Resumo Técnico (RF07): resultado do dimensionamento e alertas.
 export default function TechnicalSummaryScreen() {
-  const { calculation } = useDraft();
+  const { calculation, climateLoading } = useDraft();
   if (!calculation) return <MissingDraft title="Resumo Técnico" />;
 
   const { sizing } = calculation;
   const metrics = [
-    { label: 'Potência do Sistema', value: `${formatNumber(sizing.installedKwp, 2)} kWp` },
+    { label: 'Potência do Sistema', value: `${formatNumber(sizing.installedKwp, 2)} kWp`, help: fieldHelp.kwp },
     {
       label: 'HSP Média',
+      help: fieldHelp.hsp,
       value: `${formatNumber(sizing.hsp, 1)} h/dia`,
-      note: sizing.hspSource === 'contingencia' ? 'Base de contingência local' : undefined,
+      // RF08: mostra de onde veio o HSP (NASA POWER ou base de contingência).
+      note: climateLoading
+        ? 'Consultando a NASA POWER…'
+        : (sizing.hspDescription ?? (sizing.hspSource === 'contingencia' ? 'Base de contingência local' : undefined)),
     },
-    { label: 'Fator de Perdas', value: `${formatNumber(sizing.losses.totalPct, 0)}%` },
+    { label: 'Fator de Perdas', value: `${formatNumber(sizing.losses.totalPct, 0)}%`, help: fieldHelp.losses },
   ];
 
   return (
@@ -34,9 +39,7 @@ export default function TechnicalSummaryScreen() {
         <Card key={metric.label} style={styles.metric}>
           <IconBox icon={Zap} />
           <View style={styles.metricText}>
-            <AppText variant="bodySmall" color={colors.textSecondary}>
-              {metric.label}
-            </AppText>
+            <FieldLabel label={metric.label} help={metric.help} color={colors.textSecondary} />
             <AppText variant="h3" weight="bold">
               {metric.value}
             </AppText>

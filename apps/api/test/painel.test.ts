@@ -31,7 +31,9 @@ const entrar = async (email: string) => (await chamar('/auth/login', { corpo: { 
 
 beforeAll(async () => {
   pasta = mkdtempSync(join(tmpdir(), 'lumini-painel-'));
-  app = await criarApp({ ...lerConfig({}), caminhoBanco: join(pasta, 'lumini.db'), segredoJwt: 'teste-painel' }, false);
+  // Com TEST_DATABASE_URL roda contra um PostgreSQL vazio (como api.test.ts).
+  const urlPg = process.env.TEST_DATABASE_URL?.trim() || null;
+  app = await criarApp({ ...lerConfig({}), caminhoBanco: join(pasta, 'lumini.db'), segredoJwt: 'teste-painel', ...(urlPg ? { urlBanco: urlPg, sslBanco: false } : {}) }, false);
   await app.listen(0, '127.0.0.1');
   url = (await app.getUrl()).replace('[::1]', '127.0.0.1');
   gestora = await entrar('gestora@solarvale.com.br');

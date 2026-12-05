@@ -5,6 +5,7 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { AppText, BottomSheet, Button, QuantityStepper, SelectField, TextField } from '@/components';
 import { findEquipment } from '@/data/mock/catalog';
 import type { ProposalItem } from '@/domain/entities';
+import { fieldHelp } from '@/domain/help';
 import { categoryLabels } from '@/domain/labels';
 import { commercialParameters } from '@/domain/parameters';
 import { isAdjustmentWithinLimit, netAdjustmentPct, unitPrice } from '@/domain/services/pricing';
@@ -102,6 +103,7 @@ export function EquipmentDetailSheet({ item, onClose, onSave, onRemove }: Equipm
         <View style={styles.row}>
           <TextField
             label="Desconto (%)"
+            help={fieldHelp.discount}
             value={discount}
             onChangeText={setDiscount}
             keyboardType="decimal-pad"
@@ -109,6 +111,7 @@ export function EquipmentDetailSheet({ item, onClose, onSave, onRemove }: Equipm
           />
           <TextField
             label="Markup (%)"
+            help={fieldHelp.markup}
             value={markup}
             onChangeText={setMarkup}
             keyboardType="decimal-pad"

@@ -29,7 +29,8 @@ export default function ShadingScreen() {
 
   const result = useMemo(() => {
     if (!measurement || !installation) return null;
-    const { latitude } = getClimateData(installation.state);
+    // Latitude real da instalação (GPS/cidade); sem ela, a da capital da UF.
+    const latitude = installation.latitude ?? getClimateData(installation.state).latitude;
     const totalArea = measurement.sections.reduce((sum, s) => sum + s.areaM2, 0);
     // Média ponderada pela área de cada seção.
     const pct = Math.round(

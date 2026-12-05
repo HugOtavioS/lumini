@@ -12,10 +12,19 @@
 //   EXIGIR_HTTPS=sim                   (SCRUM-100; padrão: sim em produção, não em desenvolvimento)
 //   TLS_CERT=/caminho/cert.pem         (opcional: a API sobe direto em HTTPS)
 //   TLS_KEY=/caminho/chave.pem
+//   DATABASE_URL=postgres://usuario:senha@HOST:5432/postgres
+//                                      (com ela, usa o PostgreSQL (Supabase) no lugar do SQLite)
+//   DB_SSL=sim                         ("nao" para um PostgreSQL local sem TLS)
+//   DB_SSL_CA=/caminho/prod-ca-2021.crt (certificado do Supabase: confere o servidor do banco)
 
 export interface ConfigApi {
   porta: number;
   caminhoBanco: string;
+  /** PostgreSQL (Supabase/RDS). Vazio = SQLite em `caminhoBanco`. */
+  urlBanco: string | null;
+  sslBanco: boolean;
+  /** Caminho do certificado da CA do banco; com ele o certificado do servidor é conferido. */
+  caBanco: string | null;
   segredoJwt: string;
   semear: boolean;
   origensCors: string[] | true;
@@ -49,6 +58,9 @@ export function lerConfig(env: NodeJS.ProcessEnv = process.env): ConfigApi {
   return {
     porta: Number(env.PORT) || 3000,
     caminhoBanco: env.LUMINI_DB?.trim() || './dados/lumini.db',
+    urlBanco: env.DATABASE_URL?.trim() || null,
+    sslBanco: (env.DB_SSL ?? 'sim').toLowerCase() !== 'nao',
+    caBanco: env.DB_SSL_CA?.trim() || null,
     segredoJwt,
     semear: (env.LUMINI_SEED ?? 'sim').toLowerCase() !== 'nao',
     origensCors: origens && origens.length > 0 ? origens : true,

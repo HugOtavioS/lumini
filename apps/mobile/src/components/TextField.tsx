@@ -4,9 +4,12 @@ import { StyleSheet, TextInput, View, type StyleProp, type TextInputProps, type 
 
 import { colors, fontFamily, navy, orange, radius, semantic } from '@/theme';
 import { AppText } from './AppText';
+import { FieldLabel } from './FieldLabel';
 
 interface TextFieldProps extends Omit<TextInputProps, 'style' | 'editable'> {
   label?: string;
+  /** Ajuda contextual do campo (SCRUM-115). */
+  help?: string;
   error?: string;
   helper?: string;
   icon?: LucideIcon;
@@ -16,7 +19,7 @@ interface TextFieldProps extends Omit<TextInputProps, 'style' | 'editable'> {
 }
 
 export const TextField = forwardRef<TextInput, TextFieldProps>(function TextField(
-  { label, error, helper, icon: Icon, right, disabled, containerStyle, multiline, onFocus, onBlur, ...inputProps },
+  { label, help, error, helper, icon: Icon, right, disabled, containerStyle, multiline, onFocus, onBlur, ...inputProps },
   ref,
 ) {
   const [focused, setFocused] = useState(false);
@@ -24,11 +27,7 @@ export const TextField = forwardRef<TextInput, TextFieldProps>(function TextFiel
 
   return (
     <View style={[styles.container, containerStyle]}>
-      {label && (
-        <AppText variant="bodySmall" weight="medium" color={navy[700]}>
-          {label}
-        </AppText>
-      )}
+      {label && <FieldLabel label={label} help={help} />}
       <View
         style={[
           styles.field,

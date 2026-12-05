@@ -56,6 +56,9 @@ export interface Installation {
   roofToPanelDistanceM: number | null;
   /** O quadro de carga precisa de adequação — SCRUM-375. */
   panelUpgradeNeeded: boolean;
+  /** Coordenadas da instalação (GPS ou cidade geocodificada) — RF03, 2.2; usadas na busca de HSP (RF08). */
+  latitude?: number | null;
+  longitude?: number | null;
 }
 
 /** Condição de pagamento da proposta (SCRUM-399; Dicionário 7.1 `condicao_pagamento`). */
@@ -134,6 +137,8 @@ export interface LossBreakdown {
 export interface SizingResult {
   hsp: number;
   hspSource: 'api' | 'contingencia';
+  /** De onde veio o HSP, para exibir ao técnico (ex.: "NASA POWER — climatologia"). */
+  hspDescription?: string;
   losses: LossBreakdown;
   requiredKwp: number;
   referenceModuleW: number;

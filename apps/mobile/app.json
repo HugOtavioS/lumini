@@ -40,7 +40,9 @@
             "locationUsagePermission": "O Lumini usa a localização para alinhar a medição do telhado ao Norte."
           },
           "android": {
-            "xRMode": ["AR"]
+            "xRMode": [
+              "AR"
+            ]
           }
         }
       ],
@@ -51,7 +53,8 @@
           "locationAlwaysAndWhenInUsePermission": false,
           "isAndroidBackgroundLocationEnabled": false
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
     "scheme": "lumini",
     "experiments": {

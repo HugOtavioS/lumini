@@ -54,7 +54,7 @@ Arquitetura client-server com estratégia **offline-first** no cliente mobile: t
 | Banco local (mobile) | SQLite com criptografia SQLCipher |
 | Interface web | SPA em TypeScript (framework em definição — tarefa NOVO-101) |
 | Backend / API | Node.js com NestJS (API REST, apenas sincronização e persistência) |
-| Banco central | PostgreSQL no Amazon RDS, multi-tenant por `id_empresa` |
+| Banco central | PostgreSQL no Supabase, multi-tenant por `id_empresa` (API na EC2) |
 | Autenticação | JWT com refresh token, papéis Técnico e Gestor Comercial |
 | Cálculo compartilhado | Pacote `packages/domain` (TypeScript), usado pelo app e pela web — a API não calcula |
 | Sincronização offline | Pacote `packages/sync` (TypeScript): fila persistente no SQLite, regra de conflito e limite de armazenamento local |

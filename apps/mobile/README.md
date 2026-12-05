@@ -79,9 +79,44 @@ src/
 | SCRUM-85 — atualização da base de contingência | `data/contingency/` |
 | SCRUM-406 — RN11 no app | `domain/services/proposalRules.ts` (usa `@lumini/sync`) |
 
+## Realidade Aumentada (RF04) — development build
+
+A medição por RA usa o **ViroReact 3.1.1** (`@reactvision/react-viro`, a última versão para Expo 57 / RN 0.86),
+que tem código nativo: **não roda no Expo Go**. Para testar no celular, gere um development build:
+
+```bash
+cd apps/mobile
+npx expo prebuild --clean          # gera android/ e ios/ a partir do app.json (não versionar)
+npx expo run:android --device      # Android com ARCore (Google Play Services for AR)
+npx expo run:ios --device          # iOS com ARKit (precisa de Mac)
+# ou na nuvem: npx eas-cli@latest build --profile development
+```
+
+- Como funciona: a mira no centro faz hit test contínuo nos planos detectados; "Capturar Posição" marca um canto;
+  com 4 cantos a seção é medida por `readSection` (área no plano inclinado, inclinação e orientação — a mesma conta
+  da calibração SCRUM-79). No iOS a cena é alinhada ao Norte (`GravityAndHeading`); no Android a orientação vem da
+  bússola e o técnico confere na folha inferior.
+- Sem ARKit/ARCore, sem permissão de câmera ou no Expo Go, o app cai no **Modo Leve** (RF19) com aviso.
+- No preview web a cena é uma simulação (aparece "Simulação" no lugar de "AR Ativo").
+- Calibração: siga `docs/testes/SCRUM-79_Protocolo_Calibracao_RA.md` num aparelho Android e num iOS.
+- `bundleIdentifier`/`package` estão como `br.com.unisa.lumini` no `app.json`; troque se a equipe tiver outro.
+
+## HSP pela API de clima (RF08)
+
+NASA POWER (gratuita, sem chave). As coordenadas vêm do GPS do aparelho ou da cidade geocodificada; sem internet,
+erro ou demora (8 s), o cálculo usa a base de contingência por UF. O Resumo Técnico mostra a origem do HSP.
+
+## Dados no aparelho
+
+- **Histórico de propostas** no SQLite do app (`proposta_local`): reabrir sem internet mostra tudo, inclusive o que
+  ainda não sincronizou. No login, junta com o servidor (o pendente local vence).
+- **Sessão** (tokens da API) no Keychain/Keystore (`expo-secure-store`): o app reabre logado mesmo offline.
+- O banco local **não é criptografado** (decisão da equipe: SQLite simples). O `expo-sqlite` permite ligar o
+  SQLCipher depois com `["expo-sqlite", { "useSQLCipher": true }]` no `app.json` + `PRAGMA key` ao abrir.
+- A URL da API precisa ser `https://` fora do desenvolvimento (SCRUM-100); `http://` só para localhost/rede local.
+
 ## Pendências conhecidas
 
-- Persistência das propostas em SQLite/SQLCipher (RF15): o app ainda guarda propostas em memória; a fila de sincronização já é persistente.
-- Login real com JWT (RF01 / SCRUM-397): `getToken` devolve `null` até lá.
-- Pull (baixar alterações do gestor): `aplicarPull` do `@lumini/sync` está pronto; falta o repositório local para gravar.
 - O perfil editado (RF14) fica no aparelho: o contrato de sincronização ainda não tem a entidade Usuário (SCRUM-67).
+- As tabelas normalizadas do DER local (`data/database/bancoLocalCompleto.ts`) continuam fora das migrações;
+  o histórico usa `proposta_local` (documento por proposta).

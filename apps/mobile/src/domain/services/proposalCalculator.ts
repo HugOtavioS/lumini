@@ -6,7 +6,7 @@ import type {
   SizingResult,
   ViabilityResult,
 } from '../entities';
-import { getClimateData } from './climate';
+import { getClimateData, type ClimateData } from './climate';
 import { checkCompatibility } from './compatibility';
 import { priceProposal } from './pricing';
 import { monthlyGeneration, sizeSystem } from './sizing';
@@ -25,15 +25,18 @@ interface CalculationInput {
   measurement: RoofMeasurement;
   shadingPct: number;
   items: ProposalItem[];
+  /** HSP já resolvido pela API de clima (RF08); sem ele, usa a base de contingência. */
+  climate?: ClimateData | null;
 }
 
 /** Encadeia RF07 → RF09 → RF10 → RF11 a partir dos dados da proposta. */
 export function calculateProposal(input: CalculationInput): ProposalCalculation {
-  const climate = getClimateData(input.installation.state);
+  const climate = input.climate ?? getClimateData(input.installation.state);
   const sizing = sizeSystem({
     monthlyConsumptionKwh: input.installation.monthlyConsumptionKwh,
     hsp: climate.hsp,
     hspSource: climate.source,
+    hspDescription: climate.description,
     shadingPct: input.shadingPct,
     measurement: input.measurement,
   });

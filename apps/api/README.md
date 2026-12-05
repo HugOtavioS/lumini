@@ -46,13 +46,15 @@ Contrato completo em `docs/api/openapi.yaml`.
 
 `src/db/migracoes.ts` (SCRUM-29): empresa, usuário, assinatura, catálogo, `registro_sync` (registros versionados do contrato) com views `vw_cliente`, `vw_instalacao`, `vw_proposta`, `vw_item_proposta`, logs de auditoria e de sincronização, base de contingência. Toda tabela de negócio tem `id_empresa`.
 
-## Migrar para o Amazon RDS (PostgreSQL)
+## PostgreSQL (Supabase)
 
-Só a pasta `src/db/` muda:
-1. `banco.ts`: trocar `node:sqlite` por `pg` (Pool com `DATABASE_URL`, SSL).
-2. `migracoes.ts`: `TEXT` JSON → `JSONB`, `json_extract(dados,'$.x')` → `dados->>'x'`, `json_each` → `jsonb_array_elements`, datas → `TIMESTAMPTZ`, `INTEGER 0/1` → `BOOLEAN`.
-3. `armazenamentoSqlite.ts` → `armazenamentoPostgres.ts` implementando a mesma porta `ArmazenamentoServidor` do `@lumini/sync`. Como o `pg` é assíncrono, a porta e o `ServidorSincronizacao` passam a ter versão `async` (mudança mecânica: `await` nas chamadas).
-4. Os testes de `test/api.test.ts` rodam iguais contra o RDS de homologação.
+Com `DATABASE_URL` definida, a API usa PostgreSQL no lugar do SQLite (`src/db/bancoPostgres.ts`, uma conexão
+`pg` numa worker thread) e aplica `src/db/postgres/001_schema.sql` ao subir. O schema é idempotente e bloqueia a
+API pública automática do Supabase (RLS sem políticas). Variáveis: `DATABASE_URL` (Session pooler), `DB_SSL`,
+`DB_SSL_CA` (certificado do Supabase). Passo a passo: `deploy/supabase/README.md` e `deploy/ec2/README.md`.
+
+`TEST_DATABASE_URL=postgres://... npm test -w @lumini/api` roda `api.test.ts`, `editor.test.ts` e `painel.test.ts`
+contra um PostgreSQL vazio.
 
 ## Testes
 

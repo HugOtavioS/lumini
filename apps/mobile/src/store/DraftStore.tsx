@@ -1,4 +1,7 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+
+import { resolveClimate } from '@/data/climate/climateService';
+import { locateInstallation } from '@/data/climate/locateInstallation';
 
 import type {
   Client,
@@ -11,8 +14,10 @@ import type {
   RoofMeasurement,
 } from '@/domain/entities';
 import { commercialParameters, technicalParameters } from '@/domain/parameters';
+import type { ClimateData } from '@/domain/services/climate';
 import { calculateProposal, type ProposalCalculation } from '@/domain/services/proposalCalculator';
 import { proposalNumber } from '@/domain/services/proposalRules';
+import { useAppStore } from '@/store/AppStore';
 import { generateId } from '@/utils/format';
 
 // Rascunho da instalação em andamento (RF02 → RF12). Criado ao tocar em
@@ -40,6 +45,10 @@ interface DraftState {
 
 interface DraftContextValue extends DraftState {
   calculation: ProposalCalculation | null;
+  /** HSP resolvido para a instalação (NASA POWER ou contingência) — RF08. */
+  climate: ClimateData | null;
+  /** Busca de HSP em andamento. */
+  climateLoading: boolean;
   start: () => void;
   /** Carrega uma proposta para edição (RN11) ou como base de uma nova (duplicar). */
   load: (proposal: Proposal, mode: 'edit' | 'duplicate') => void;
@@ -71,6 +80,42 @@ const DraftContext = createContext<DraftContextValue | null>(null);
 
 export function DraftStoreProvider({ children }: { children: ReactNode }) {
   const [draft, setDraft] = useState<DraftState>(emptyDraft);
+  const { isOnline } = useAppStore();
+  const isOnlineRef = useRef(isOnline);
+  isOnlineRef.current = isOnline;
+  const [climate, setClimate] = useState<ClimateData | null>(null);
+  const [climateLoading, setClimateLoading] = useState(false);
+
+  // RF08: assim que a instalação é cadastrada, localiza (GPS ou cidade) e busca
+  // o HSP na NASA POWER em segundo plano. Enquanto não chega — ou sem
+  // internet — o cálculo usa a base de contingência (RN02).
+  const city = draft.installation?.city ?? '';
+  const state = draft.installation?.state ?? '';
+  useEffect(() => {
+    setClimate(null);
+    if (!city || !state) return;
+    let active = true;
+    setClimateLoading(true);
+    (async () => {
+      const installation = draft.installation;
+      const coords =
+        installation?.latitude != null && installation.longitude != null
+          ? { latitude: installation.latitude, longitude: installation.longitude }
+          : await locateInstallation(city, state);
+      if (!active) return;
+      if (coords && (installation?.latitude == null || installation.longitude == null)) {
+        setDraft((d) => (d.installation ? { ...d, installation: { ...d.installation, ...coords } } : d));
+      }
+      const result = await resolveClimate({ ...coords, city, state }, { isOnline: () => isOnlineRef.current });
+      if (active) setClimate(result);
+    })().finally(() => {
+      if (active) setClimateLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+    // A busca depende só de onde fica a instalação.
+  }, [city, state]);
 
   const calculation = useMemo(() => {
     if (!draft.installation || !draft.measurement) return null;
@@ -79,8 +124,9 @@ export function DraftStoreProvider({ children }: { children: ReactNode }) {
       measurement: draft.measurement,
       shadingPct: draft.shadingPct ?? technicalParameters.defaultShadingPct,
       items: draft.items,
+      climate,
     });
-  }, [draft.installation, draft.measurement, draft.shadingPct, draft.items]);
+  }, [draft.installation, draft.measurement, draft.shadingPct, draft.items, climate]);
 
   const addEquipment = useCallback((selection: { equipment: Equipment; quantity: number }[]) => {
     setDraft((current) => {
@@ -144,6 +190,8 @@ export function DraftStoreProvider({ children }: { children: ReactNode }) {
     () => ({
       ...draft,
       calculation,
+      climate,
+      climateLoading,
       start: () => setDraft(emptyDraft()),
       load: (proposal, mode) =>
         setDraft({
@@ -173,7 +221,7 @@ export function DraftStoreProvider({ children }: { children: ReactNode }) {
       setPaymentCondition: (paymentCondition) => setDraft((d) => ({ ...d, paymentCondition })),
       toProposal,
     }),
-    [draft, calculation, addEquipment, toProposal],
+    [draft, calculation, climate, climateLoading, addEquipment, toProposal],
   );
 
   return <DraftContext.Provider value={value}>{children}</DraftContext.Provider>;

@@ -1,5 +1,5 @@
--- Lumini — banco central no Amazon RDS (PostgreSQL).
--- Mesmo modelo das migrações SQLite 1 a 4 (apps/api/src/db/migracoes.ts),
+-- Lumini — banco central em PostgreSQL (Supabase; também roda em RDS ou local).
+-- Mesmo modelo das migrações SQLite 1 a 6 (apps/api/src/db/migracoes.ts),
 -- com os tipos do PostgreSQL: JSONB, TIMESTAMPTZ, BOOLEAN, NUMERIC.
 -- Idempotente: pode rodar de novo sem erro.
 
@@ -234,10 +234,36 @@ CREATE TABLE IF NOT EXISTS historico_assinatura (
 );
 CREATE INDEX IF NOT EXISTS ix_historico_assinatura_empresa ON historico_assinatura (id_empresa, criado_em);
 
+-- 8. Supabase: nada exposto pela API pública automática --------------------
+-- O Supabase publica as tabelas do schema public numa API REST/GraphQL para os
+-- papéis anon e authenticated (chave pública do projeto). A Lumini não usa
+-- essa API: o acesso é só pela nossa API NestJS, que conecta como o dono das
+-- tabelas (postgres) e por isso não é afetada pelo RLS. Aqui o RLS fica ligado
+-- sem nenhuma política (ninguém de fora lê nem grava) e os privilégios desses
+-- papéis são retirados. Em PostgreSQL sem esses papéis (RDS, local, testes)
+-- só o RLS é ligado.
+DO $$
+DECLARE
+  obj record;
+  papel text;
+BEGIN
+  FOR obj IN SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE n.nspname = 'public' AND c.relkind = 'r' LOOP
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', obj.relname);
+  END LOOP;
+  FOREACH papel IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = papel) THEN
+      EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA public FROM %I', papel);
+      EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM %I', papel);
+      EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM %I', papel);
+    END IF;
+  END LOOP;
+END $$;
+
 INSERT INTO schema_migracoes (versao, nome) VALUES
   (1, 'empresa_usuario_assinatura'), (2, 'catalogo_equipamentos'),
   (3, 'sincronizacao_e_logs'), (4, 'views_relacionais'), (5, 'parametros_comerciais'), (6, 'proposta_versao'),
-  (7, 'historico_assinatura')
+  (7, 'historico_assinatura'), (8, 'bloqueio_api_publica')
 ON CONFLICT (versao) DO NOTHING;
 
 COMMIT;

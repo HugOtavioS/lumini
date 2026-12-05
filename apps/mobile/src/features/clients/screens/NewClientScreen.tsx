@@ -5,6 +5,7 @@ import { StyleSheet, Switch, View } from 'react-native';
 
 import {
   AppText,
+  FieldLabel,
   Chip,
   ChipGroup,
   FooterActions,
@@ -18,6 +19,7 @@ import {
 import type { ConnectionType, RoofType, TariffModality } from '@/domain/entities';
 import { brazilianStates, connectionTypeLabels, roofTypeLabels, tariffModalityLabels } from '@/domain/labels';
 import { commercialParameters } from '@/domain/parameters';
+import { fieldHelp } from '@/domain/help';
 import { useDraft } from '@/store/DraftStore';
 import { colors, navy, orange } from '@/theme';
 import { isValidEmail, maskCep, maskPhone, parseDecimal } from '@/utils/format';
@@ -238,6 +240,7 @@ export default function NewClientScreen() {
       <SectionTitle title="Dados da unidade consumidora" />
       <TextField
         label="Nº da Instalação (UC)"
+        help={fieldHelp.consumerUnit}
         placeholder="Número na conta de luz"
         value={form.consumerUnit}
         onChangeText={(v) => update('consumerUnit', v)}
@@ -246,6 +249,7 @@ export default function NewClientScreen() {
       />
       <TextField
         label="Consumo médio mensal (kWh)"
+        help={fieldHelp.consumption}
         placeholder="Ex: 450"
         value={form.consumption}
         onChangeText={(v) => update('consumption', v)}
@@ -254,6 +258,7 @@ export default function NewClientScreen() {
       />
       <TextField
         label="Valor da tarifa (R$/kWh)"
+        help={fieldHelp.tariff}
         placeholder="0,85"
         value={form.tariff}
         onChangeText={(v) => update('tariff', v)}
@@ -267,13 +272,12 @@ export default function NewClientScreen() {
         <SegmentedControl options={tariffModalityOptions} value={form.tariffModality} onChange={(v) => update('tariffModality', v)} />
       </View>
       <View style={styles.group}>
-        <AppText variant="bodySmall" weight="medium" color={navy[700]}>
-          Tipo de conexão
-        </AppText>
+        <FieldLabel label="Tipo de conexão" help={fieldHelp.connectionType} />
         <SegmentedControl options={connectionOptions} value={form.connectionType} onChange={(v) => update('connectionType', v)} />
       </View>
       <TextField
         label="Disjuntor principal (A)"
+        help={fieldHelp.breaker}
         placeholder="Ex: 40"
         value={form.breakerAmps}
         onChangeText={(v) => update('breakerAmps', v.replace(/\D/g, ''))}

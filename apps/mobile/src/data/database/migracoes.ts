@@ -1,4 +1,5 @@
 import type { BancoSql } from '@lumini/sync';
+import { migracaoPropostaLocal } from '@/data/local/propostasLocais';
 
 // Migrações do banco local do app (SQLite). Formato e versões AAAAMMDDNN vêm
 // da entrega do Misael (SCRUM-17/18); o runner é este arquivo (SCRUM-66).
@@ -74,7 +75,8 @@ export const migracaoAppConfig: Migracao = {
   down: ['DROP TABLE IF EXISTS app_config'],
 };
 
-export const MIGRACOES: readonly Migracao[] = [migracaoHspContingencia, migracaoSyncLock, migracaoAppConfig];
+/** Histórico de propostas no aparelho (RF13 / RF15) — definida em data/local/propostasLocais.ts. */
+export const MIGRACOES: readonly Migracao[] = [migracaoHspContingencia, migracaoSyncLock, migracaoAppConfig, migracaoPropostaLocal];
 
 /**
  * Aplica, em ordem de versão, as migrações ainda não registradas em

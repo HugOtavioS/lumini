@@ -5,6 +5,7 @@ import { StyleSheet } from 'react-native';
 import { Badge, Callout, FooterActions, Header, Screen, SelectField, TextField } from '@/components';
 import type { Orientation } from '@/domain/entities';
 import { orientationLabels, orientations } from '@/domain/labels';
+import { fieldHelp } from '@/domain/help';
 import { useDraft } from '@/store/DraftStore';
 import { generateId, parseDecimal } from '@/utils/format';
 import { useARAvailability } from '@/viro/capabilities';
@@ -48,6 +49,7 @@ export default function ManualMeasurementScreen() {
     >
       <TextField
         label="Área do telhado (m²)"
+        help={fieldHelp.roofArea}
         placeholder="45"
         value={area}
         onChangeText={setArea}
@@ -56,6 +58,7 @@ export default function ManualMeasurementScreen() {
       />
       <TextField
         label="Inclinação (°)"
+        help={fieldHelp.inclination}
         placeholder="15"
         value={inclination}
         onChangeText={setInclination}
@@ -64,6 +67,7 @@ export default function ManualMeasurementScreen() {
       />
       <SelectField
         label="Orientação do telhado"
+        help={fieldHelp.orientation}
         value={orientation}
         options={orientationOptions}
         onChange={setOrientation}

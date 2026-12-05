@@ -15,6 +15,8 @@ import { inicializarContingencia, salvarBaseContingencia } from '@/data/continge
 import { cancelarTarefaSync, registrarTarefaSync } from '@/data/sync/backgroundSync';
 import { definirServicoEmPrimeiroPlano, salvarContextoSync } from '@/data/sync/backgroundSyncRunner';
 import { openLocalDatabase } from '@/data/sync/openDatabase';
+import { listarPropostasLocais, mesclarComServidor, salvarPropostasLocais } from '@/data/local/propostasLocais';
+import { carregarSessao, limparSessao, salvarSessao } from '@/data/local/sessaoSalva';
 import { seedCompanyProposalsThisMonth, seedProposals } from '@/data/mock/proposals';
 import { mockTechnician } from '@/data/mock/user';
 import { createSyncService, type SyncOutcome, type SyncService, type SyncSummary, type SyncUpdate } from '@/data/sync/syncService';
@@ -162,6 +164,76 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   /** Sessão da API (JWT + refresh token), só em memória. */
   const sessionRef = useRef<SessaoApi | null>(null);
   const updaterRef = useRef<ContingencyUpdater | null>(null);
+  const technicianRef = useRef(technician);
+  technicianRef.current = technician;
+  /** Histórico local já lido para o técnico atual (evita gravar antes de ler). */
+  const [localLoadedFor, setLocalLoadedFor] = useState<string | null>(null);
+
+  // RF01 (sessão em cache) / RNF02: reabre o app logado, inclusive offline.
+  // Com internet, renova o token em segundo plano; se o refresh foi revogado,
+  // a próxima chamada à API pede login de novo.
+  useEffect(() => {
+    let active = true;
+    void carregarSessao().then((salva) => {
+      if (!active || !salva || technicianRef.current) return;
+      if (config.hasApi && !salva.sessao) return; // sessão do modo demonstração não vale com API
+      sessionRef.current = salva.sessao;
+      setHasSeenOnboarding(true);
+      setTechnician(salva.technician);
+      if (salva.sessao && isOnlineRef.current) {
+        void renovar(salva.sessao.refreshToken)
+          .then((nova) => {
+            sessionRef.current = nova;
+            void salvarSessao({ sessao: nova, technician: salva.technician });
+          })
+          .catch(() => {});
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // RF13 / RF15: histórico gravado no SQLite do aparelho. Ao entrar, junta com
+  // o que veio do servidor (o que não foi sincronizado vence); ao reabrir sem
+  // internet, é a única fonte. No preview web não há SQLite e nada muda.
+  useEffect(() => {
+    const id = technician?.id;
+    setLocalLoadedFor(null);
+    if (!id) return;
+    let active = true;
+    void openLocalDatabase()
+      .then((banco) => listarPropostasLocais(banco, id))
+      .then((locais) => {
+        if (!active) return;
+        if (locais.length > 0) {
+          setProposals((current) => {
+            const merged = current.length === 0 ? locais : mesclarComServidor(locais, current);
+            if (current.length === 0) setPlanUsed(merged.filter((p) => p.generatedAt && isThisMonth(p.generatedAt)).length);
+            return merged;
+          });
+        }
+        setLocalLoadedFor(id);
+      })
+      .catch(() => {
+        if (active) setLocalLoadedFor(id);
+      });
+    return () => {
+      active = false;
+    };
+  }, [technician?.id]);
+
+  // Grava o histórico a cada mudança (proposta nova, status de sincronização…).
+  useEffect(() => {
+    const id = technician?.id;
+    if (!id || localLoadedFor !== id || proposals.length === 0) return;
+    const timer = setTimeout(() => {
+      void openLocalDatabase()
+        .then((banco) => salvarPropostasLocais(banco, id, proposals))
+        .catch(() => {});
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [proposals, technician?.id, localLoadedFor]);
 
   const addNotification = useCallback((kind: AppNotificationKind, title: string, message: string, proposalId?: string) => {
     setNotifications((current) => [
@@ -347,7 +419,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       const atual = sessionRef.current;
       if (!atual) return;
       void renovar(atual.refreshToken)
-        .then((nova) => { sessionRef.current = nova; })
+        .then((nova) => {
+          sessionRef.current = nova;
+          const tecnico = technicianRef.current;
+          if (tecnico) void salvarSessao({ sessao: nova, technician: tecnico });
+        })
         .catch(() => {});
     }, 45 * 60 * 1000);
     return () => clearInterval(timer);
@@ -380,7 +456,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       // SCRUM-95: o contador é da empresa, não só deste técnico.
       await refreshPlan();
       const u = sessao.usuario;
-      setTechnician({ id: u.id, name: u.nome, email: u.email, role: 'tecnico', companyId: u.idEmpresa, companyName: u.nomeEmpresa, phone: u.telefone ?? '', photoUri: null });
+      const tecnico: Technician = { id: u.id, name: u.nome, email: u.email, role: 'tecnico', companyId: u.idEmpresa, companyName: u.nomeEmpresa, phone: u.telefone ?? '', photoUri: null };
+      setTechnician(tecnico);
+      // RF01 3.1: próxima abertura entra direto, mesmo sem internet.
+      void salvarSessao({ sessao, technician: tecnico });
       return;
     }
     // Modo demonstração (sem API configurada).
@@ -388,7 +467,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     if (!isValidEmail(email) || password.length < 4) {
       throw new Error('E-mail ou senha incorretos.');
     }
-    setTechnician({ ...mockTechnician, email: email.trim().toLowerCase() });
+    const tecnico = { ...mockTechnician, email: email.trim().toLowerCase() };
+    setTechnician(tecnico);
+    void salvarSessao({ sessao: null, technician: tecnico });
   }, [refreshPlan]);
 
   const updateProfile = useCallback((patch: Pick<Technician, 'phone' | 'photoUri'>) => {
@@ -478,6 +559,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         const sessao = sessionRef.current;
         sessionRef.current = null;
         if (sessao) void sair(sessao.refreshToken);
+        void limparSessao();
         if (config.hasApi) setProposals([]);
         setTechnician(null);
         // Sem sessão, a tarefa em segundo plano não tem em nome de quem enviar.
